@@ -356,6 +356,15 @@ class Tournament:
         self.next_pool_number = max(self.next_pool_number, number + 1)
         return pool_id
 
+    def set_pool_started(self, pool_id: str, started: bool) -> None:
+        pool = self.pool(pool_id)
+        if not started:
+            if pool.results:
+                raise RuleError("Der Start kann nur bei einem Pool ohne Ergebnisse zurückgenommen werden.")
+            pool.reopened = False
+            pool.reopen_reason = ""
+        pool.started = started
+
     def delete_pool(self, pool_id: str) -> None:
         pool = self.pool(pool_id)
         if pool.started:

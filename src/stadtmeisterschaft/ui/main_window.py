@@ -318,6 +318,7 @@ class Window(QMainWindow):
             QFrame#card, QFrame#unassignedCard { background: white; border: 1px solid #d4dde5; border-radius: 6px; }
             QFrame#friendshipSection { background: #edf4ff; border: 1px solid #8daee0; border-radius: 6px; }
             QFrame#friendshipCard { background: white; border: 1px solid #becfe5; border-radius: 6px; }
+            QFrame#card[started="true"], QFrame#friendshipCard[started="true"] { border: 2px solid #24734d; }
             QListWidget { border: none; background: white; font-size: 13px; }
             QListWidget::item:selected { background: #b9dcf0; color: #142f42; }
             QPlainTextEdit#contextInfo { background: #edf4f8; color: #243447; border: 1px solid #d4dde5;
@@ -572,6 +573,12 @@ class Window(QMainWindow):
             items.clear()
             if pool_id:
                 pool = self.state.pool(pool_id)
+                card = self.cards[pool_id]
+                if card.property("started") != pool.started:
+                    card.setProperty("started", pool.started)
+                    card.style().unpolish(card)
+                    card.style().polish(card)
+                    card.update()
                 ids = pool.members
                 self.headers[pool_id].setIcon(bookmark_icon(pool.bookmark is not None))
                 self.headers[pool_id].setToolTip(pool.display_name + "\nPool öffnen · Rechtsklick: Lesezeichen"
@@ -579,7 +586,7 @@ class Window(QMainWindow):
                 self.headers[pool_id].setText(("Freundschaftskampf · " if pool.is_friendship else "") + pool.display_name)
                 result = f" · {len(pool.results)} Ergebnisse gespeichert" if pool.results else ""
                 status = (" · Abgeschlossen · Besetzung gesperrt" if pool.completed else
-                          " · Offen · Besetzung gesperrt" if pool.started else " · Noch nicht gestartet")
+                          " · Gestartet · Besetzung gesperrt" if pool.started else " · Noch nicht gestartet")
                 note = self.state.pool_class_note(pool_id)
                 class_note = " · " + note if note else ""
                 weight_note = self.state.pool_weight_note(pool_id)

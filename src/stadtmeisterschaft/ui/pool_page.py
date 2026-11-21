@@ -172,6 +172,9 @@ class PoolPage(QDialog):
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         actions = QHBoxLayout()
+        self.start_button = QPushButton()
+        self.start_button.clicked.connect(self.toggle_start)
+        actions.addWidget(self.start_button)
         self.delete_button = QPushButton("Pool löschen")
         self.delete_button.clicked.connect(self.delete_pool)
         self.delete_button.setEnabled(not pool.started)
@@ -272,7 +275,14 @@ class PoolPage(QDialog):
         self.friendship_button.setEnabled(self.main_window.state.friendship_search_available(self.pool_id))
         self.friendship_button.setToolTip("Für ungestartete Einzelpools und Freundschaftspools mit 1–4 Kindern.")
         self.delete_button.setEnabled(not pool.started)
-        text = "Besetzung gesperrt: Der Pool wurde gestartet." if pool.started else "Das erste gespeicherte Ergebnis sperrt die Poolbesetzung."
+        self.start_button.setText("Start zurücknehmen" if pool.started else "Pool starten")
+        self.start_button.setEnabled(not pool.results)
+        self.start_button.setToolTip(
+            "Der Start lässt sich bei einem Pool ohne gespeicherte Ergebnisse zurücknehmen."
+            if pool.started else "Schützt die Poolbesetzung bei der Neueinteilung."
+        )
+        text = ("Besetzung gesperrt: Der Pool wurde gestartet." if pool.started else
+                "„Pool starten“ oder das erste gespeicherte Ergebnis sperrt die Poolbesetzung.")
         if len(pool.members) == 2:
             text += " Kampf 3 ist optional (zwei Siege derselben Person)." if pool.third_fight_optional else " Kampf 3 ist nur bei zwei Siegen derselben Person optional."
         self.pool_note.setText(text + f" · Papierstand {pool.print_revision}")
@@ -297,6 +307,16 @@ class PoolPage(QDialog):
                     self.standings.item(index, column).setForeground(QColor("#666666"))
                     self.standings.item(index, column).setBackground(QColor("#e4e4e4"))
             self.standings.setRowHeight(index, 28)
+
+    def toggle_start(self):
+        started = not self.main_window.state.pool(self.pool_id).started
+        saved = self.main_window.change(
+            lambda state: state.set_pool_started(self.pool_id, started),
+            "Pool gestartet." if started else "Poolstart zurückgenommen.",
+        )
+        self.message.setText(self.main_window.message.text())
+        if saved:
+            self._refresh_note()
 
     def save(self, complete=False, *, status=None) -> bool:
         try:

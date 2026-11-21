@@ -489,6 +489,47 @@ class PoolDisplayUiTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_manual_start_protects_pool_and_can_be_reset_after_clearing_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            Store(folder).save(display_state())
+            window = demo_window(folder)
+            pool_id = "Pool 02"
+            page = PoolPage(window, pool_id)
+            try:
+                self.assertEqual(page.start_button.text(), "Pool starten")
+                page.start_button.click()
+                self.assertTrue(Store(folder).load().pool(pool_id).started)
+                self.assertIn("Gestartet", window.pool_details[pool_id].text())
+                self.assertTrue(window.cards[pool_id].property("started"))
+                planned = deepcopy(window.state)
+                planned.recreate_regular_pools()
+                self.assertEqual(planned.pool(pool_id).members, ["a", "b"])
+
+                page.start_button.click()
+                self.assertFalse(window.cards[pool_id].property("started"))
+                self.assertFalse(Store(folder).load().pool(pool_id).started)
+
+                for combo, value in zip(page.editors[0], ("1:0", 10, 0)):
+                    combo.setCurrentIndex(combo.findData(value))
+                self.assertTrue(page.save())
+                self.assertTrue(Store(folder).load().pool(pool_id).started)
+                self.assertFalse(page.start_button.isEnabled())
+                with self.assertRaises(RuleError):
+                    window.state.set_pool_started(pool_id, False)
+
+                for combo in page.editors[0]:
+                    combo.setCurrentIndex(combo.findData(None))
+                self.assertTrue(page.save())
+                self.assertTrue(window.cards[pool_id].property("started"))
+                self.assertEqual(page.start_button.text(), "Start zurücknehmen")
+                page.start_button.click()
+                self.assertFalse(Store(folder).load().pool(pool_id).started)
+                self.assertIn("Noch nicht gestartet", window.pool_details[pool_id].text())
+            finally:
+                page.close()
+                window.close()
+
     def test_fight_labels_show_weights_and_only_current_pair_warnings(self):
         with tempfile.TemporaryDirectory() as directory:
             window = demo_window(Path(directory), 10)
