@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QHelpEvent, QImage, QMouseEvent, QPainter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionViewItem, QToolTip
+from PySide6.QtWidgets import QApplication, QMenu, QStyle, QStyleOptionViewItem, QToolTip
 
 from devtools.helpers import demo_window
 from stadtmeisterschaft.domain import AgeClass, FightResult, Participant, Pool, RuleError, Tournament
@@ -137,6 +137,48 @@ class PlanningOverviewTests(unittest.TestCase):
         self.window.change(lambda state: state.delete_pool("Pool 03"), "Entfernt")
         self.assertEqual(self.visible_ids(), set())
         self.assertIn("Keine passenden Pools", self.window.filter_count.text())
+
+    def test_start_menu_updates_status_filters_and_order_in_both_sections(self):
+        window = self.window
+        window.create_pool("friendship")
+        regular, friendship = "Pool 01", "Pool 04"
+
+        def use_menu(pool_id, label, *, enabled=True):
+            actions_seen = {}
+
+            def select():
+                menu = self.app.activePopupWidget()
+                if isinstance(menu, QMenu):
+                    actions = {action.text(): action for action in menu.actions()}
+                    actions_seen.update({name: action.isEnabled() for name, action in actions.items()})
+                    menu.close()
+                    if actions_seen.get(label):
+                        actions[label].trigger()
+
+            QTimer.singleShot(0, select)
+            window.headers[pool_id].customContextMenuRequested.emit(QPoint(5, 5))
+            self.assertTrue(actions_seen.get("Lesezeichen setzen"))
+            self.assertEqual(actions_seen.get(label), enabled)
+
+        use_menu(regular, "Pool starten")
+        use_menu(friendship, "Pool starten")
+        self.assertEqual(visual_order(window), [window.cards[pid] for pid in
+                         (regular, "Pool 02", friendship, "Pool 03")])
+        self.assertTrue(window.store.load().pool(friendship).started)
+
+        pool_filter = window.pool_filter
+        pool_filter.setCurrentIndex(pool_filter.findData("started"))
+        self.assertEqual(self.visible_ids(), {regular, friendship})
+        use_menu(friendship, "Start zurücknehmen")
+        self.assertEqual(self.visible_ids(), {regular})
+        pool_filter.setCurrentIndex(pool_filter.findData("unstarted"))
+        self.assertEqual(self.visible_ids(), {"Pool 02", "Pool 03", friendship})
+
+        window.change(lambda state: state.save_pool("Pool 02", "", {"1": FightResult("1:0", 10, 0)}),
+                      "Ergebnis gespeichert.")
+        pool_filter.setCurrentIndex(pool_filter.findData("started"))
+        use_menu("Pool 02", "Start zurücknehmen", enabled=False)
+        self.assertTrue(window.store.load().pool("Pool 02").started)
 
     def test_sections_reflow_without_mixing_pool_types_or_changing_state(self):
         for _ in range(5):

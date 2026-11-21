@@ -133,7 +133,7 @@ class BookmarkTests(unittest.TestCase):
         def choose():
             menu = QApplication.activePopupWidget()
             if isinstance(menu, QMenu):
-                labels.extend(action.text() for action in menu.actions())
+                labels.extend(action.text() for action in menu.actions() if not action.isSeparator())
                 if trigger:
                     menu.actions()[0].trigger()
                 menu.close()
@@ -169,11 +169,12 @@ class BookmarkTests(unittest.TestCase):
         for widget in [self.window.cards[friend], self.window.headers[friend],
                        self.window.pool_details[friend], self.window.lists[friend].viewport()]:
             with self.subTest(widget=widget), patch.object(self.window, 'edit_bookmark') as edit:
-                self.assertEqual(self.context_menu(widget), ['Lesezeichen setzen'])
+                self.assertEqual(self.context_menu(widget), ['Lesezeichen setzen', 'Pool starten'])
                 edit.assert_called_once_with('pool', friend, self.window)
         self.window.change(lambda state: setattr(state.pool(friend), 'bookmark', 'Trainer fragen'), '')
         with patch.object(self.window, 'edit_bookmark') as edit:
-            self.assertEqual(self.context_menu(self.window.headers[friend], trigger=False), ['Lesezeichen bearbeiten'])
+            self.assertEqual(self.context_menu(self.window.headers[friend], trigger=False),
+                             ['Lesezeichen bearbeiten', 'Pool starten'])
             edit.assert_not_called()
         self.assertEqual(self.window.state.pool(friend).bookmark, 'Trainer fragen')
 

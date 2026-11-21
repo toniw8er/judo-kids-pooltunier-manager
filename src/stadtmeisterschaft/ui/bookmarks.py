@@ -28,20 +28,22 @@ def update_button(button, note):
     button.setStyleSheet("QPushButton { color: #562483; }" if note is not None else "")
 
 
-def show_bookmark_menu(widget, position, window, kind, entity_id, edit=None):
+def show_bookmark_menu(widget, position, window, kind, entity_id, edit=None, *, extend=None):
     entity = window.state.participant(entity_id) if kind == "participant" else window.state.pool(entity_id)
     menu = QMenu(widget)
     action = menu.addAction("Lesezeichen bearbeiten" if entity.bookmark is not None else "Lesezeichen setzen")
     callback = edit or (lambda: window.edit_bookmark(kind, entity_id, widget.window()))
     action.triggered.connect(lambda checked=False: callback())
+    if extend is not None:
+        extend(menu)
     menu.exec(position)
     menu.deleteLater()
 
 
-def install_bookmark_menu(widget, window, kind, entity_id, edit=None):
+def install_bookmark_menu(widget, window, kind, entity_id, edit=None, *, extend=None):
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     widget.customContextMenuRequested.connect(lambda point: show_bookmark_menu(
-        widget, widget.mapToGlobal(point), window, kind, entity_id, edit))
+        widget, widget.mapToGlobal(point), window, kind, entity_id, edit, extend=extend))
 
 
 class ParticipantSummary(QWidget):

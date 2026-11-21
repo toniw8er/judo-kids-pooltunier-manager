@@ -310,10 +310,7 @@ class PoolPage(QDialog):
 
     def toggle_start(self):
         started = not self.main_window.state.pool(self.pool_id).started
-        saved = self.main_window.change(
-            lambda state: state.set_pool_started(self.pool_id, started),
-            "Pool gestartet." if started else "Poolstart zurückgenommen.",
-        )
+        saved = self.main_window.set_pool_started(self.pool_id, started)
         self.message.setText(self.main_window.message.text())
         if saved:
             self._refresh_note()

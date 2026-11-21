@@ -78,7 +78,8 @@ class ParticipantList(QListWidget):
             show_bookmark_menu(self, self.viewport().mapToGlobal(point), window, "participant",
                                item.data(Qt.ItemDataRole.UserRole))
         elif self.pool_id:
-            show_bookmark_menu(self, self.viewport().mapToGlobal(point), window, "pool", self.pool_id)
+            show_bookmark_menu(self, self.viewport().mapToGlobal(point), window, "pool", self.pool_id,
+                               extend=lambda menu: window.add_pool_start_action(menu, self.pool_id))
 
     def startDrag(self, supported_actions):
         item = self.currentItem()
@@ -211,7 +212,7 @@ class Window(QMainWindow):
         title_row.addWidget(self.event_label, 1)
         layout.addLayout(title_row)
         self.context_hint = ("Kinder per Drag-and-drop zuordnen. Doppelklick entfernt die Zuordnung.\n"
-                             "Poolüberschrift: Ergebnisse öffnen · Rechtsklick: Lesezeichen.")
+                             "Poolüberschrift: Ergebnisse öffnen · Rechtsklick: Poolaktionen.")
         self.folder_label = QLabel()
         self.folder_label.setWordWrap(True)
         tools = QHBoxLayout()
@@ -260,7 +261,8 @@ class Window(QMainWindow):
         filter_row.addWidget(QLabel("Pools anzeigen:"))
         self.pool_filter = QComboBox()
         for label, key in [("Alle", "all"), ("Reguläre Pools", "regular"),
-                           ("Einzelpools", "single"), ("Freundschaftspools", "friendship")]:
+                           ("Einzelpools", "single"), ("Freundschaftspools", "friendship"),
+                           ("Gestartete Pools", "started"), ("Ungestartete Pools", "unstarted")]:
             self.pool_filter.addItem(label, key)
         self.pool_filter.setToolTip("Filtert nur die Übersicht. Sammel-PDF und Druckvorschau enthalten weiterhin alle belegten Pools.")
         self.pool_filter.currentIndexChanged.connect(self.apply_pool_filter)
@@ -487,9 +489,11 @@ class Window(QMainWindow):
             layout.addWidget(detail)
             self.pool_details[pool_id] = detail
             if pool_id:
-                install_bookmark_menu(card, self, "pool", pool_id)
-                install_bookmark_menu(header, self, "pool", pool_id)
-                install_bookmark_menu(detail, self, "pool", pool_id)
+                for widget in (card, header, detail):
+                    install_bookmark_menu(
+                        widget, self, "pool", pool_id,
+                        extend=lambda menu, current=pool_id: self.add_pool_start_action(menu, current),
+                    )
                 links = FriendshipLinks()
                 links.activated.connect(self.open_pool)
                 layout.addWidget(links)
@@ -581,7 +585,7 @@ class Window(QMainWindow):
                     card.update()
                 ids = pool.members
                 self.headers[pool_id].setIcon(bookmark_icon(pool.bookmark is not None))
-                self.headers[pool_id].setToolTip(pool.display_name + "\nPool öffnen · Rechtsklick: Lesezeichen"
+                self.headers[pool_id].setToolTip(pool.display_name + "\nPool öffnen · Rechtsklick: Poolaktionen"
                     + ("\nLesezeichen: " + (pool.bookmark or "(ohne Notiz)") if pool.bookmark is not None else ""))
                 self.headers[pool_id].setText(("Freundschaftskampf · " if pool.is_friendship else "") + pool.display_name)
                 result = f" · {len(pool.results)} Ergebnisse gespeichert" if pool.results else ""
@@ -695,10 +699,12 @@ class Window(QMainWindow):
     def apply_pool_filter(self):
         key = self.pool_filter.currentData()
         visible = []
-        for pool in self.state.sorted_pools():
+        for pool in sorted(self.state.sorted_pools(), key=lambda pool: not pool.started):
             if (key == "all" or key == "regular" and not pool.is_friendship
                     or key == "single" and not pool.is_friendship and len(pool.members) == 1
-                    or key == "friendship" and pool.is_friendship):
+                    or key == "friendship" and pool.is_friendship
+                    or key == "started" and pool.started
+                    or key == "unstarted" and not pool.started):
                 if (not self.bookmarks_only.isChecked() or pool.bookmark is not None
                         or any(self.state.participant(pid).bookmark is not None for pid in pool.members)):
                     visible.append(pool.id)
@@ -721,6 +727,19 @@ class Window(QMainWindow):
 
     def edit_bookmark(self, kind, entity_id, parent=None):
         return BookmarkDialog(self, kind, entity_id, parent).exec()
+
+    def add_pool_start_action(self, menu, pool_id):
+        pool = self.state.pool(pool_id)
+        menu.addSeparator()
+        action = menu.addAction("Start zurücknehmen" if pool.started else "Pool starten")
+        action.setEnabled(not pool.results)
+        action.triggered.connect(lambda checked=False: self.set_pool_started(pool_id, not pool.started))
+
+    def set_pool_started(self, pool_id, started):
+        return self.change(
+            lambda state: state.set_pool_started(pool_id, started),
+            "Pool gestartet." if started else "Poolstart zurückgenommen.",
+        )
 
     def confirm_participant_status(self, participant_id, status):
         person = self.state.participant(participant_id)
