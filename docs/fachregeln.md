@@ -124,6 +124,8 @@ Bei 20 kg ist 18,2 kg der kleinste im 100-Gramm-Raster zulässige leichtere Part
 
 ## Rückzug und Disqualifikation
 
+- Vor dem Wettkampf kann ein ausgewähltes Kind über „Vor Wettkampfstart abmelden“ aus der Meldeliste und aus allen Pools entfernt werden. Die App speichert die Änderung gemeinsam in der Turnierdatenbank und in `teilnehmer.ods`. Hat ein betroffener Pool ausschließlich automatische Rückzugswertungen, werden diese gelöscht und der Start wird zurückgenommen. Abgeschlossene oder wieder geöffnete Pools und Pools mit anderen Wertungen verhindern die Abmeldung. Bei einem manuell gestarteten Pool ohne Ergebnisse zuerst „Start zurücknehmen“ wählen.
+
 - Rückzug und Disqualifikation sind endgültig und können nicht zurückgenommen werden. Beide gelten für alle regulären und Freundschaftsteilnahmen des Kindes. Keine Rücknahmeaktion und keine dadurch ausgelöste Wiederfreigabe von Ergebnissen vorsehen. Diese Festlegung ersetzt die frühere Vorgabe zur Rücknahme einer Disqualifikation.
 - **E-10, T-07:** Verletzter/zurückgezogener Teilnehmer bleibt sichtbar und normal platzierbar, auch auf Platz eins oder zwei. Abgeschlossene Ergebnisse bleiben unverändert. Offene Begegnungen: antretender Gegner gewinnt mit 2 Punkten, einem Sieg, UB 10; zurückgezogenes Kind 0 Punkte, 0 Siege, UB 0.
 - **E-11:** Aufgabe während einer laufenden Begegnung: Gegner gewinnt wie mit Ippon, UB des verletzten Kindes bis zur Aufgabe bleibt erhalten. Beispiel Waza-ari vor Aufgabe → UB 7:10. Das unterscheidet sich vom späteren kampflosen 0:10.

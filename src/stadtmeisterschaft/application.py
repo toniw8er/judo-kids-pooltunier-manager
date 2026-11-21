@@ -33,13 +33,25 @@ class TournamentSession:
 
     def prepare_import(self, path) -> PreparedImport:
         people = read_participants(path)
+        before = self._unchanged_participant_file()
+        return PreparedImport(people, compare_import(self.state, people), deepcopy(self.state),
+                              self.store.revision, before)
+
+    def _unchanged_participant_file(self) -> bytes | None:
         before = self.store._file_content()
         digest = self.store.participant_digest()
         if (digest is None and before is not None) or (digest is not None and (
                 before is None or sha256(before).hexdigest() != digest)):
-            raise RuleError("Die gemeinsame Teilnehmerdatei zuerst neu einlesen; Import würde externe Änderungen überschreiben.")
-        return PreparedImport(people, compare_import(self.state, people), deepcopy(self.state),
-                              self.store.revision, before)
+            raise RuleError("Die gemeinsame Teilnehmerdatei zuerst neu einlesen; sonst würden externe Änderungen überschrieben.")
+        return before
+
+    def remove_precompetition_participants(self, participant_ids: set[str]) -> Tournament:
+        before = self._unchanged_participant_file()
+        candidate = deepcopy(self.state)
+        candidate.remove_precompetition_participants(participant_ids)
+        self.store.save_with_participants(candidate, before)
+        self.state = candidate
+        return candidate
 
     def commit_import(self, prepared: PreparedImport,
                       weights: dict[str, int] | None = None) -> tuple[Tournament, ImportResult]:

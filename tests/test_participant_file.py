@@ -13,7 +13,7 @@ from odf.opendocument import load
 from odf.table import TableCell, TableRow
 from odf.text import P
 
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QPushButton
 
 from devtools.demo_data import demo
 from stadtmeisterschaft.application import TournamentSession
@@ -68,6 +68,36 @@ class ParticipantFileTests(unittest.TestCase):
                 cell.addElement(P(text="Geburtsdatum" if index == 0 else
                     f"15.03.{changed_year if changed_year is not None and index == 1 else self.session.state.participants[index-1].birth_year}"))
         doc.save(str(self.path))
+
+    def test_early_deregistration_removes_withdrawal_results_from_pool_and_shared_file(self):
+        self.initialize()
+        pool = self.session.state.pools[0]
+        pid = pool.members[0]
+        self.session.change(lambda state: state.set_participant_status(pid, "withdrawn"))
+        window = Window(self.folder)
+        self.addCleanup(window.close)
+        self.assertTrue(window.state.pool(pool.id).results)
+        window.lists[pool.id].item(0).setSelected(True)
+        button = next(button for button in window.status_actions_widget.findChildren(QPushButton)
+                      if button.text() == "Vor Wettkampfstart abmelden")
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
+            button.click()
+        saved = self.store.load()
+        self.assertEqual(saved.pool(pool.id).members, pool.members[1:])
+        self.assertFalse(saved.pool(pool.id).started)
+        self.assertEqual(saved.pool(pool.id).results, {})
+        self.assertNotIn(pid, {person.id for person in self.incoming()})
+        self.assertEqual(window.state, saved)
+
+    def test_early_deregistration_preserves_a_pool_with_recorded_fights(self):
+        self.initialize()
+        pool = self.session.state.pools[0]
+        self.session.change(lambda state: state.save_pool(pool.id, pool.name, {"1": FightResult("1:0", 10, 0)}))
+        before = self.path.read_bytes()
+        with self.assertRaises(RuleError):
+            self.session.remove_precompetition_participants({pool.members[0]})
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.store.load(), self.session.state)
 
     def test_date_column_reload_preserves_started_data_and_converts_export_to_year(self):
         pool = self.state.pools[0]

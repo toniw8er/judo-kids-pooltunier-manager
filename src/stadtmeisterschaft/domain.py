@@ -663,6 +663,21 @@ class Tournament:
 
         return merge_participants(self, incoming, weights)
 
+    def remove_precompetition_participants(self, participant_ids: set[str]) -> None:
+        for pid in participant_ids:
+            if self.participant(pid).disqualified:
+                raise RuleError("Disqualifizierte Kinder können nicht vor Wettkampfstart abgemeldet werden.")
+        affected = [pool for pool in self.pools if participant_ids.intersection(pool.members)]
+        for pool in affected:
+            if (pool.completed or pool.reopened or (pool.started and not pool.results)
+                    or any(result.reason not in {"withdrawal", "both_withdrawn"} for result in pool.results.values())):
+                raise RuleError(f"{pool.display_name}: Der Pool ist gestartet oder enthält andere Wertungen als automatische Rückzugswertungen.")
+        for pool in affected:
+            pool.results.clear()
+            self.set_pool_started(pool.id, False)
+            pool.members = [pid for pid in pool.members if pid not in participant_ids]
+        self.participants = [person for person in self.participants if person.id not in participant_ids]
+
     def replace_participants(self, incoming: list[Participant]) -> None:
         """Gemeinsame Datei vollständig prüfen, danach IDs und Zuordnungen übernehmen."""
         known = {p.id: p for p in self.participants}

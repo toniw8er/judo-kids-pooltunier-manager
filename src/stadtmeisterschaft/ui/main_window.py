@@ -282,11 +282,14 @@ class Window(QMainWindow):
         self.status_actions_widget = QWidget()
         status_actions = QHBoxLayout(self.status_actions_widget)
         status_actions.setContentsMargins(0, 0, 0, 0)
-        status_actions.addWidget(QLabel("Ausgewähltes Kind · endgültiger Status für alle Pools:"))
+        status_actions.addWidget(QLabel("Ausgewähltes Kind:"))
         for label, status in [("Rückzug festlegen", "withdrawn"), ("Disqualifizieren", "disqualified")]:
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, current=status: self.set_selected_status(current))
             status_actions.addWidget(button)
+        remove_button = QPushButton("Vor Wettkampfstart abmelden")
+        remove_button.clicked.connect(self.remove_selected_before_competition)
+        status_actions.addWidget(remove_button)
         status_actions.addStretch()
         self.status_actions_widget.hide()
         layout.addWidget(self.status_actions_widget)
@@ -764,6 +767,31 @@ class Window(QMainWindow):
         if not self.confirm_participant_status(pid, status):
             return False
         return self.change(lambda state: state.set_participant_status(pid, status), "Endgültiger Teilnehmerstatus gespeichert.")
+
+    def remove_selected_before_competition(self):
+        selected = next((items.selectedItems()[0] for items in self.lists.values() if items.selectedItems()), None)
+        if selected is None:
+            return
+        pid = selected.data(Qt.ItemDataRole.UserRole)
+        person = self.state.participant(pid)
+        question = QMessageBox(self)
+        question.setWindowTitle("Vor Wettkampfstart abmelden")
+        question.setText(f"{person.name} endgültig abmelden? Die Meldung wird aus allen Pools und "
+                         "aus teilnehmer.ods gelöscht. Automatische Rückzugswertungen in den "
+                         "betroffenen Pools werden entfernt und die Pools wieder freigegeben.")
+        question.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        question.button(QMessageBox.StandardButton.Yes).setText("Kind abmelden")
+        question.button(QMessageBox.StandardButton.No).setText("Abbrechen")
+        question.setDefaultButton(QMessageBox.StandardButton.No)
+        if question.exec() != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.state = self.session.remove_precompetition_participants({pid})
+        except Exception as exc:
+            self.notify(f"Abmeldung nicht übernommen: {exc}", True)
+            return
+        self.refresh()
+        self.notify(f"{person.name} wurde aus der Meldeliste und allen Pools entfernt.")
 
     def change(self, action, success):
         try:
