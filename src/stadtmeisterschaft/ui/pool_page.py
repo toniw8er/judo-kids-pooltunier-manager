@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QLineEdit, QMenuBar, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
     QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
 )
 from PySide6.QtGui import QColor
@@ -12,6 +12,7 @@ from stadtmeisterschaft.domain import FightResult, RESULT_REASONS, RuleError
 from .bookmarks import ParticipantSummary, install_bookmark_menu, show_bookmark_menu, update_button
 from .planning_details import (FriendshipLinks, PlanningWarnings, pair_member_notes, participant_planning_text,
                                friendship_pools, pool_planning_notes, weight_comparison, weight_text)
+from .window_layout import add_window_actions, resize_to_screen
 
 
 class PoolPage(QDialog):
@@ -23,10 +24,20 @@ class PoolPage(QDialog):
         install_bookmark_menu(self, window, "pool", pool_id, lambda: self.edit_bookmark("pool", pool_id))
         pool = window.state.pool(pool_id)
         self.setWindowTitle(pool.display_name)
-        self.resize(1100, 850)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
         self.setStyleSheet("QLabel { font-size: 13px; } QComboBox { min-width: 0px; } "
                           "QComboBox:disabled { color: #555555; background: #e4e4e4; }")
-        layout = QVBoxLayout(self)
+        dialog_layout = QVBoxLayout(self)
+        menu_bar = QMenuBar(self)
+        dialog_layout.setMenuBar(menu_bar)
+        add_window_actions(self, menu_bar)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setAccessibleName("Poolinhalt")
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        self.scroll.setWidget(content)
+        dialog_layout.addWidget(self.scroll, 1)
         self.heading = QLabel(("Freundschaftskampf · " if pool.is_friendship else "") + pool.display_name)
         self.heading.setWordWrap(True)
         self.heading.setStyleSheet("font-size: 22px; font-weight: 700;")
@@ -66,6 +77,8 @@ class PoolPage(QDialog):
         layout.addWidget(self.friendship_button)
         status_row = QHBoxLayout()
         self.participant_choice = QComboBox()
+        self.participant_choice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.participant_choice.setMinimumContentsLength(18)
         for pid in pool.members:
             person = window.state.participant(pid)
             self.participant_choice.addItem(person.name, pid)
@@ -87,11 +100,10 @@ class PoolPage(QDialog):
         legend.setWordWrap(True)
         layout.addWidget(legend)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        content = QWidget()
-        grid = QGridLayout(content)
-        grid.setHorizontalSpacing(12)
+        fights = QWidget()
+        grid = QGridLayout(fights)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(6)
         for column, label in enumerate(["Nr.", "Erstgenannte/r", "", "Zweitgenannte/r",
                                         "Ausgang 1. : 2.", "UB 1.", "", "UB 2.", "Ergebnisgrund"]):
@@ -117,13 +129,11 @@ class PoolPage(QDialog):
             grid.addWidget(QLabel("–"), number, 2)
             outcome = self._choice(["1:0", "0:1", "0:0"])
             outcome.setObjectName(f"outcome-{number}")
-            outcome.setFixedWidth(130)
-            outcome.setStyleSheet("QComboBox { min-width: 100px; }")
+            outcome.setMinimumWidth(80)
             first_ub = self._choice([0, 5, 7, 10])
             second_ub = self._choice([0, 5, 7, 10])
             for combo in (first_ub, second_ub):
-                combo.setFixedWidth(90)
-                combo.setStyleSheet("QComboBox { min-width: 60px; }")
+                combo.setMinimumWidth(55)
             first_ub.setObjectName(f"first-ub-{number}")
             second_ub.setObjectName(f"second-ub-{number}")
             grid.addWidget(outcome, number, 4)
@@ -145,9 +155,7 @@ class PoolPage(QDialog):
             note = QLabel("Für diesen Pool ist noch keine Begegnung vorgesehen. Kinder über die Übersicht zuordnen.")
             note.setWordWrap(True)
             grid.addWidget(note, 1, 0, 1, 8)
-        grid.setRowStretch(len(self.editors) + 2, 1)
-        scroll.setWidget(content)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(fights)
 
         self.evaluation_label = QLabel()
         self.evaluation_label.setWordWrap(True)
@@ -168,9 +176,10 @@ class PoolPage(QDialog):
                              "Leere Felder bedeuten noch kein Ergebnis. Auswertung und Ausgabe verwenden den gespeicherten Stand.")
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
+        layout.addStretch()
         self.message = QLabel()
         self.message.setWordWrap(True)
-        layout.addWidget(self.message)
+        dialog_layout.addWidget(self.message)
         actions = QHBoxLayout()
         self.start_button = QPushButton()
         self.start_button.clicked.connect(self.toggle_start)
@@ -188,16 +197,17 @@ class PoolPage(QDialog):
             button.clicked.connect(callback)
             actions.addWidget(button)
         actions.addStretch()
+        dialog_layout.addLayout(actions)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("Ergebnisse speichern")
         buttons.button(QDialogButtonBox.StandardButton.Save).clicked.connect(self.save)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText("Zur Übersicht")
         buttons.rejected.connect(self.reject)
-        actions.addWidget(buttons)
-        layout.addLayout(actions)
+        dialog_layout.addWidget(buttons)
         self._load_results()
         self._saved_signature = self._signature()
         self._refresh_note()
+        resize_to_screen(self, 1100, 850, screen=window.screen())
 
     def edit_bookmark(self, kind, entity_id):
         self.main_window.edit_bookmark(kind, entity_id, self)

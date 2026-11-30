@@ -8,7 +8,7 @@ from odf.opendocument import OpenDocumentSpreadsheet, load
 from odf.table import Table, TableCell, TableRow
 from odf.text import P
 from openpyxl import Workbook
-from PySide6.QtCore import QDate, QEvent, QTimer
+from PySide6.QtCore import QDate, QEvent, QPoint, QTimer
 from PySide6.QtGui import QFontDatabase, QHelpEvent
 from PySide6.QtWidgets import QApplication, QMenu
 from PySide6.QtPrintSupport import QPrinter
@@ -66,6 +66,33 @@ def sidebar_examples(app, folder, examples):
         capture("orga-suche-kind-markiert.png")
     finally:
         window.close()
+
+
+def small_window_examples(app, window, pool_id, examples):
+    """Zeigt die logische Arbeitsfläche nach Skalierung, Rahmen und Taskleiste."""
+    for physical_width, physical_height, scale in [(1366, 768, 1.25), (1280, 720, 1.5)]:
+        width = int(physical_width / scale) - 16
+        height = int(physical_height / scale) - 52
+        profile = f"{physical_width}x{physical_height}-{int(scale * 100)}prozent"
+        window.resize(width, height)
+        for _ in range(15):
+            app.processEvents()
+        header_y = window.headers[pool_id].mapTo(window.scroll.widget(), QPoint()).y()
+        window.scroll.verticalScrollBar().setValue(header_y - 10)
+        window.grab().save(str(examples / f"fenster-{profile}-uebersicht.png"))
+        page = PoolPage(window, pool_id)
+        try:
+            page.resize(width, height)
+            page.show()
+            app.processEvents()
+            page.scroll.verticalScrollBar().setValue(0)
+            page.grab().save(str(examples / f"fenster-{profile}-pool.png"))
+            page.scroll.ensureWidgetVisible(page.editors[-1][0])
+            page.grab().save(str(examples / f"fenster-{profile}-kaempfe.png"))
+            page.scroll.verticalScrollBar().setValue(page.scroll.verticalScrollBar().maximum())
+            page.grab().save(str(examples / f"fenster-{profile}-auswertung.png"))
+        finally:
+            page.close()
 
 
 def main():
@@ -384,6 +411,15 @@ def main():
         for _ in range(15):
             app.processEvents()
         compact.grab().save(str(examples / "planung-kompakt-ohne-pool.png"))
+        five_person_pool = compact.state.pools[3].id
+        def compact_five_person_pool(candidate):
+            pool = candidate.pool(five_person_pool)
+            pool.name = "Fünferpool mit langen Namen und Hinweisen"
+            for pid in pool.members:
+                candidate.participant(pid).last_name += " von Bergmann-Langenfeld"
+            candidate.participant(pool.members[-1]).weight_grams += 8000
+        compact.change(compact_five_person_pool, "Prüfmuster kleiner Bildschirm")
+        small_window_examples(app, compact, five_person_pool, examples)
         compact.close()
         search_window = demo_window(Path(directory) / "freundschaftssuche", 10)
         def prepare_search(candidate):

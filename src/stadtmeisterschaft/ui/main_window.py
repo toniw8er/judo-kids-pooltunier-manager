@@ -24,6 +24,7 @@ from stadtmeisterschaft.ui.search_sidebar import SearchSidebar
 from stadtmeisterschaft.ui.compact_participants import CompactParticipantDelegate, FIELDS_ROLE, ParticipantColumns
 from stadtmeisterschaft.ui.pool_page import PoolPage
 from stadtmeisterschaft.ui.tournament_config import TournamentConfig
+from stadtmeisterschaft.ui.window_layout import add_window_actions, resize_to_screen
 from stadtmeisterschaft.ui.planning_details import (FriendshipLinks, PlanningWarnings, class_text,
     participant_planning_text, pool_planning_notes, warning_summary)
 
@@ -198,7 +199,7 @@ class Window(QMainWindow):
         self.unassigned_expanded = False
         self.unassigned_count = 0
         self.setWindowTitle("PoolturnierManager")
-        self.resize(1250, 850)
+        add_window_actions(self, self.menuBar())
         root = QWidget()
         layout = QVBoxLayout(root)
         layout.setContentsMargins(16, 12, 16, 12)
@@ -236,6 +237,9 @@ class Window(QMainWindow):
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, current=kind: self.create_pool(current))
             tools.addWidget(button)
+        tools.addStretch()
+        layout.addLayout(tools)
+        context_row = QHBoxLayout()
         self.context_info = QPlainTextEdit()
         self.context_info.setObjectName("contextInfo")
         self.context_info.setAccessibleName("Kontextinformationen")
@@ -250,13 +254,13 @@ class Window(QMainWindow):
         self.context_timer.setInterval(2000)
         self.context_timer.timeout.connect(self.show_hover_context)
         self.set_context(self.context_hint)
-        tools.addWidget(self.context_info, 1)
+        context_row.addWidget(self.context_info, 1)
         for label, callback in [("PDF exportieren", lambda: self.export_pdf()),
                                 ("Druckvorschau", lambda: self.preview())]:
             button = QPushButton(label)
             button.clicked.connect(callback)
-            tools.addWidget(button)
-        layout.addLayout(tools)
+            context_row.addWidget(button)
+        layout.addLayout(context_row)
         filter_row = QHBoxLayout()
         filter_row.addWidget(QLabel("Pools anzeigen:"))
         self.pool_filter = QComboBox()
@@ -341,6 +345,7 @@ class Window(QMainWindow):
             QTabBar::tab:selected { background: #e9dcf6; color: #562483; font-weight: 600; }
             QSplitter::handle { background: #d4dde5; width: 4px; }
         """)
+        resize_to_screen(self, 1250, 850)
         self.open_folder(folder)
         QApplication.instance().installEventFilter(self)
 

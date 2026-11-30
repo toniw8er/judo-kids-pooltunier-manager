@@ -7,13 +7,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMenuBar
 
 from stadtmeisterschaft.age_class_defaults import suggested_classes
 from stadtmeisterschaft.ui.main_window import Window
 from stadtmeisterschaft.domain import AgeClass
 from stadtmeisterschaft.storage import Store
+from stadtmeisterschaft.ui.pool_page import PoolPage
 from stadtmeisterschaft.ui.tournament_config import TournamentConfig
 
 
@@ -21,6 +23,9 @@ class UsabilityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        font = Path("C:/Windows/Fonts/segoeui.ttf")
+        if font.exists():
+            QFontDatabase.addApplicationFont(str(font))
 
     def setUp(self):
         root = Path(__file__).resolve().parents[1] / 'tmp' / 'tests'
@@ -43,6 +48,86 @@ class UsabilityTests(unittest.TestCase):
         QTest.mouseClick(items.viewport(), Qt.MouseButton.LeftButton, pos=point)
         QTest.mouseDClick(items.viewport(), Qt.MouseButton.LeftButton, pos=point)
         self.app.processEvents()
+
+    def test_window_modes_restore_normal_size_and_maximized_state(self):
+        self.window.show()
+        page = PoolPage(self.window, "Pool 01")
+        try:
+            for widget in (self.window, page):
+                with self.subTest(window=type(widget).__name__):
+                    widget.show()
+                    widget.activateWindow()
+                    self.app.processEvents()
+                    available = widget.screen().availableGeometry()
+                    frame = widget.frameGeometry()
+                    self.assertTrue(available.contains(frame), f"Fensterrahmen {frame} außerhalb von {available}")
+                    widget.resize(725, 415)
+                    self.app.processEvents()
+                    normal = widget.size()
+                    QTest.keyClick(widget, Qt.Key.Key_F11)
+                    self.app.processEvents()
+                    self.assertTrue(widget.isFullScreen())
+                    QTest.keyClick(widget, Qt.Key.Key_F11)
+                    self.app.processEvents()
+                    self.assertFalse(widget.isFullScreen())
+                    self.assertEqual(widget.size(), normal)
+
+                    menu_bar = widget.findChild(QMenuBar)
+                    view = menu_bar.actions()[0].menu()
+                    view.actions()[0].trigger()
+                    self.app.processEvents()
+                    self.assertTrue(widget.isMaximized())
+                    view.actions()[1].trigger()
+                    self.app.processEvents()
+                    self.assertTrue(widget.isFullScreen())
+                    QTest.keyClick(widget, Qt.Key.Key_F11)
+                    self.app.processEvents()
+                    self.assertFalse(widget.isFullScreen())
+                    self.assertTrue(widget.isMaximized())
+        finally:
+            page.close()
+
+    def test_small_pool_scrolls_by_tab_and_keeps_footer_clickable(self):
+        def five_children(state):
+            state.pools = []
+            pool = state.pool(state.create_pool())
+            pool.members = [person.id for person in state.participants[:5]]
+            for person in state.participants[:5]:
+                person.last_name += " von Bergmann-Langenfeld"
+
+        self.assertTrue(self.window.change(five_children, "Kleiner Bildschirm"))
+        self.window.show()
+        page = PoolPage(self.window, self.window.state.pools[0].id)
+        try:
+            page.resize(832, 428)
+            page.show()
+            page.activateWindow()
+            self.app.processEvents()
+            self.assertEqual(page.height(), 428)
+            page.scroll.verticalScrollBar().setValue(0)
+            self.assertEqual(page.scroll.horizontalScrollBar().maximum(), 0)
+            buttons = page.findChild(QDialogButtonBox)
+            save = buttons.button(QDialogButtonBox.StandardButton.Save)
+            back = buttons.button(QDialogButtonBox.StandardButton.Close)
+            footer_position = buttons.pos()
+            page.editors[0][0].setFocus()
+            fight_controls = [combo for editors, reason in zip(page.editors, page.reason_editors)
+                              for combo in (*editors, reason)]
+            for combo in fight_controls[:-1]:
+                self.assertIs(self.app.focusWidget(), combo)
+                QTest.keyClick(combo, Qt.Key.Key_Tab)
+            self.assertIs(self.app.focusWidget(), page.reason_editors[-1])
+            self.assertGreater(page.scroll.verticalScrollBar().value(), 0)
+            self.assertEqual(buttons.pos(), footer_position)
+            page.scroll.verticalScrollBar().setValue(page.scroll.verticalScrollBar().maximum())
+            self.assertTrue(page.standings.visibleRegion().contains(page.standings.rect()))
+            QTest.mouseClick(save, Qt.MouseButton.LeftButton)
+            self.assertIn("gespeichert", page.message.text())
+            back.setFocus()
+            QTest.keyClick(back, Qt.Key.Key_Space)
+            self.assertFalse(page.isVisible())
+        finally:
+            page.close()
 
     def test_double_click_removes_regular_membership_and_persists(self):
         child = self.window.state.pool('Pool 01').members[0]
