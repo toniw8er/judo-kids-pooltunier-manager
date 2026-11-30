@@ -12,11 +12,18 @@ noch offenen Entscheidungen. Die geltenden Projektregeln stehen in
 | [BJV-Jugendgesamtkonzept, ältere Fassung beim DJB](https://assets.judobund.de/public/uploads/73bbec62f0293d16ad5ad07bcb82d288c9f1e57b147e80e900a828046ace) | Die Fassung für U10/U12 dokumentiert eine Variante mit Ippon 4, Waza-ari 2, Yuko 1 und Kampfende bei 8. Bei Waza-ari mit unmittelbar anschließender Haltewertung beschreibt sie in der U10 höchstens 3 Punkte zusammen. | Historischer Vergleich. Die dortige Yuko- und Haltegriffregel braucht einen aktuellen Beleg für den konkreten Wettkampf. |
 | [BJV, Alters- und Gewichtsklassen 2026](https://www.bayernjudo.de/fuer-vereine/jahrespost/jahrespost-2026/alters-und-gewichtsklassen-2026) | Die im Projekt bereits geprüfte BJV-Vorlage nennt U9 und U11. U8 ist die frühere örtliche Konfiguration. Für U9/U11 überlappt in der Projektvorlage der Jahrgang 2018. | U8 als mögliche örtliche Klasse beibehalten. Die jeweilige Ausschreibung bestimmt die zugelassenen Jahrgänge und die Startklasse. Siehe [bisherige Altersklassenrecherche](referenzen/altersklassen_recherche_2026.md). |
 | BJV Oberfranken, Ausschreibungen [2023](https://www.bayernjudo.de/media/com_eventbooking/23-09-10%20Ausschreibung%20Ofr%20EMU9%20U11.pdf) und [2026](https://www.bayernjudo.de/media/com_eventbooking/26-09-21%20Ausschreibung%20Ofr%20EM%20U9%20U11%20U13%20U15%20am%2022.11.2026.pdf) | 2023 galt für U9/U11 das vereinfachte System mit zwei Minuten Kampfzeit und vorzeitigem Ende bei acht Punkten. Die Ausschreibung für den 22.11.2026 verweist auf die BJV-Sportordnung, nennt keine Punktetabelle und erlaubt dem Jahrgang 2018 Starts in beiden Klassen. | Zeigt, warum die Ausschreibung und die tatsächliche Startklasse zählen. Beide Quellen betreffen andere Veranstaltungen. |
-| [BJV-Sportordnung, Februar 2026](https://www.bayernjudo.de/verband/downloads-menue/ordnungen-und-regelwerke/ordnungen/sportordnung) und [Jugendgesamtkonzept beim BJV](https://www.bayernjudo.de/ressorts/jugend/jugendinfos/jugendgesamtkonzept) | Download und Anzeige der Sportordnung führten zur Anmeldung. Der BJV beschreibt mehrere Turnierformen. Eine aktuelle, für diese Veranstaltung gültige Fassung des Jugendgesamtkonzepts konnte öffentlich nicht verifiziert werden. | Für die Freigabe der beiden Regelsätze braucht es die einschlägige Fassung oder eine dokumentierte Entscheidung der sportlichen Leitung. |
+| [BJV-Sportordnung, Februar 2026](https://www.bayernjudo.de/verband/downloads-menue/ordnungen-und-regelwerke/ordnungen/sportordnung) und [Jugendgesamtkonzept beim BJV](https://www.bayernjudo.de/ressorts/jugend/jugendinfos/jugendgesamtkonzept) | Download und Anzeige der Sportordnung führten zur Anmeldung. Der BJV beschreibt mehrere Turnierformen. Eine aktuelle, für diese Veranstaltung gültige Fassung des Jugendgesamtkonzepts konnte öffentlich nicht verifiziert werden. | Die nachstehende Festlegung gilt für die Stadtmeisterschaft. Die noch offenen Details der Ergebniserfassung und Poolwertung stehen in der Entscheidungstabelle. |
 | [DJB-Wettkampfordnung, §§ 2.9.1 und 3.12](https://www.judobund.de/fileadmin/user_upload/judobund.de/Downloads/Regeln_und_Ordnungen/2026_neue_Ordnungen/Wettkampfordnung__251217.pdf) und [DJB-Kampfregeln, März 2026, Art. 7 und 13–16](https://www.judobund.de/fileadmin/user_upload/judobund.de/Downloads/Regeln_und_Ordnungen/2026_neue_Ordnungen/2026_03_DJB-Kampfregeln_ueberarbeitet.pdf) | Das Wettkampfsystem wird in der Ausschreibung festgelegt. Die allgemeinen Kampfregeln kennen Ippon, Waza-ari, Yuko und Ippon durch zwei Waza-ari. Die allgemeinen Haltezeiten liegen bei 20, 10 bis unter 20 und 5 bis unter 10 Sekunden. Für die DJB-U11 gelten Jugendschutzregeln unter anderem für Hebeln und Würgen. Die WKO sieht für Meisterschaften und Turniere unterhalb U15 bei Gleichstand Hantei vor. | Allgemeine Kampfregeln und örtliche Poolwertung sind eigenständige Vorgaben. Sie liefern keine U8/U11-Unterbewertungstabelle für die Stadtmeisterschaft. Die App erfasst das vom Kampfrichter festgestellte Endergebnis. |
 
-Aus den Quellen lässt sich das veröffentlichte Acht-Punkte-Format erklären.
-Welche zwei Systeme beim ersten Einsatz tatsächlich galten, bleibt offen.
+**Festlegung vom 30.11.2026:** Für die Stadtmeisterschaft gilt das oben
+beschriebene Acht-Punkte-Format für U11 und alle jüngeren Altersklassen.
+Die örtliche U8 ist dafür eine Sonderform der U9 und verwendet denselben
+Regelsatz. Die Zuordnung richtet sich nach der niedrigsten tatsächlichen
+Startklasse im Pool. Für reguläre U-Klassen bezeichnet U11 die Altersgrenze
+unter 11 Jahren im Wettkampfjahr. Bei überlappenden Jahrgängen entscheidet
+die tatsächliche Startklasse. Ein benutzerdefinierter Klassenname braucht
+eine eindeutige Zuordnung, wenn seine Altersgrenze daraus nicht hervorgeht.
+
 Die heute in der App verwendeten `0/5/7/10` sind eine bisherige
 Projektfestlegung. In der Software sind drei Größen auseinanderzuhalten:
 Kampfstand auf der Matte, gespeicherte Unterbewertung beider Kinder und
@@ -27,7 +34,7 @@ Tabellenpunkte für Sieg, Remis oder Niederlage.
 
 | Punkt | Was geklärt werden muss | Vorschlag oder erforderlicher Nachweis |
 | --- | --- | --- |
-| Geltende Regeln | U8 als örtliche Klasse oder U9 gemeint, konkrete Regeln je Klasse und Datum. Welche Regeln galten beim ersten Einsatz und welche beim nächsten? | Ausschreibung, maßgebliche Abschnitte der BJV-Sportordnung bzw. des Jugendgesamtkonzepts oder schriftliche Festlegung der sportlichen Leitung mit je einem ausgefüllten Kampfzettel pro Klasse einholen. |
+| Geltende Regeln für Altstände | Welche Wertungen stehen tatsächlich auf den ursprünglichen Kampfzetteln des ersten Einsatzes? | Für die künftige Auswertung ist ein gemeinsamer Regelsatz für U11 und jünger festgelegt. Für Korrekturen am Altstand die ursprünglichen Kampfzettel heranziehen. |
 | Erfassung je Regelsatz | Erlaubte Werte für beide Kinder, Punktgrenze einschließlich Überschreitung, Rolle von Yuko und Strafen, Sieg bei gleichem technischen Stand, Remis und Eingabeformat bei Additionswertung. | Mit der sportlichen Leitung Rechenbeispiele für normalen Sieg, Gleichstand und Grenzfall festlegen. Endstand bzw. Unterbewertung und entschiedenen Kampfausgang erfassen. |
 | Poolauswertung und Sonderfälle | Tabellenpunkte, Unterbewertung des unterlegenen Kindes, Rangfolge und geteilte Plätze, Aufgabe, Nichtantritt, Rückzug, Disqualifikation und beidseitige Sonderfälle. Geltung der Zweierpool-Serie je Regelsatz. | Die derzeitigen Regeln aus E-02, E-08, E-10 bis E-16, O-12, O-14 und O-16 einzeln abgleichen. Änderungen anhand erwarteter Platzierungen und mindestens eines Beispiels für kampflosen Sieg festhalten. |
 | Altersklasse je Teilnahme | Überlappende Jahrgänge, Kinder ohne zugeordnete Klasse und benutzerdefinierte Klassen. Wie werden manuelle und Freundschaftspools zugeordnet? | Eindeutige tatsächliche Startklasse je Teilnahme verwenden. Bei mehreren Möglichkeiten die Klasse ausdrücklich wählen. Die jüngste Klasse über eine definierte Reihenfolge der konfigurierten Klassen bestimmen. Fehlende Zuordnungen auf Kachel und Poolseite anzeigen und vor Beginn der Wertung klären. |
@@ -147,3 +154,41 @@ Die Arbeit an Kachel, Filter und Fenster kann mit den vorhandenen
 Regelsätzen beginnen. Die neue Wertung wird nach fachlicher Freigabe samt
 Übernahme der Altstände ausgeliefert. Bis dahin bleibt im Plan jede
 unbelegte Zuordnung als offene Entscheidung sichtbar.
+
+## Vorschlag für Zuordnungswünsche bei der Poolplanung
+
+In der Teilnehmerliste erhält jedes Kind nach dem Import die Option
+**Zuordnungswunsch** mit „Ausgewogen“ als Standard, „Eher leichtere Gegner“
+und „Eher schwerere Gegner“. Damit beschreibt die Auswahl die gewünschte
+Paarung. Die Einstellung bleibt intern, wird beim erneuten Import eines
+wiedererkannten Kindes übernommen und erscheint weder auf Kampfzetteln noch
+in Exporten. Vorhandene Teilnehmer starten mit „Ausgewogen“.
+
+Die automatische Planung behandelt den Wunsch als abwägbare Präferenz.
+Bestehende Altersklassen-, Geschlechts- und Gewichtsgrenzen gelten weiter.
+Insbesondere ist das schwerste Kind eines automatisch gebildeten Pools
+höchstens zehn Prozent schwerer als das leichteste. Im regulären Planer
+müssen alle Kinder einer gemeinsamen zulässigen Startklasse angehören.
+Ein Wunsch nach mehr Herausforderung erlaubt daher keinen Wechsel in eine
+sonst unzulässige Altersklasse.
+
+In [pool_planning.py](../src/stadtmeisterschaft/pool_planning.py) lässt sich
+nach den bestehenden Zielen für Poolgrößen und Einzelpools pro Kind
+bewerten, wie viele Gegner in der gewünschten Gewichtsrichtung liegen
+und wie stark das mittlere Gegnergewicht abweicht. Mehrere Wünsche werden
+gemeinsam abgewogen. Die Gewichtsspanne bleibt ein Optimierungsziel, damit
+ein einzelner Wunsch den restlichen Pool nicht unnötig auseinanderzieht.
+Die genaue Gewichtung sollte an anonymisierten Beispielen verglichen werden.
+Ein Kind mit 30 kg könnte bei „Eher leichtere Gegner“ etwa mit 28-kg-Kindern
+und bei „Eher schwerere Gegner“ etwa mit 32-kg-Kindern eingeteilt werden,
+sofern der jeweilige gesamte Pool zulässig ist. Wenn sich ein Wunsch nicht
+erfüllen lässt, bleibt die beste zulässige Zuordnung möglich.
+
+Offen ist, ob bei mehreren bereits erlaubten Startklassen auch die höhere
+Klasse als Wunsch berücksichtigt werden soll. Für einen ersten Schritt
+genügt die Gewichtsrichtung. Bei späterer Alterspräferenz müssen tatsächliche
+Startklasse und daraus folgende Poolwertung in der Vorschau erkennbar sein.
+Für die Umsetzung wären Teilnehmermodell und Importabgleich, die Bedienung
+in der Übersicht und die Planungstests zu ergänzen. Abnahmefälle sind
+unveränderte Einteilung ohne Wünsche, passende und widersprüchliche Wünsche,
+keine passende Alternative, erneuter Import und unveränderte harte Grenzen.
