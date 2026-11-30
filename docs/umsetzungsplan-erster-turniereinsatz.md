@@ -30,19 +30,59 @@ Kampfstand auf der Matte, gespeicherte Unterbewertung beider Kinder und
 Tabellenpunkte für Sieg, Remis oder Niederlage.
 [Bisherige Wertungsrecherche](referenzen/wertung_recherche_2026.md)
 
+### Festlegungen zur Eingabe
+
+- Für U11 und jünger ist das Acht-Punkte-System voreingestellt. Ältere
+  Klassen verwenden standardmäßig das normale System mit `0/5/7/10`.
+  Pro Pool sind „Automatisch“, „Acht-Punkte-System“ und „Normales System“
+  vor dem ersten Start oder der ersten Wertung wählbar. Danach steht das
+  Wertungssystem für diesen Pool fest. Das gilt auch, wenn eine automatische
+  Statuswertung die erste Wertung ist.
+- Pro Kampf werden der gemeldete Ausgang und die beiden gemeldeten
+  Wertungszahlen erfasst. Bei gleichem Wertungsstand kann der Tisch einen
+  gemeldeten Sieger oder ein Unentschieden eintragen. Das Ergebnis
+  `4:4` ist mit beiden Varianten möglich. Die App rechnet keine
+  Kampfrichterentscheidung aus.
+- Für das Acht-Punkte-Format sind Ippon mit 4, Waza-ari mit 2 und
+  vorzeitiges Kampfende bei 8 Punkten belegt. Yuko mit 1 ist für die
+  ältere Fassung belegt. Die aktuelle Fassung war nicht einsehbar.
+  Ein [bayerischer Turnierzettel](https://www.gendai-family.de/wp-content/uploads/2023/07/2014_JudoTurnier_allgemeiner_Infozettel.pdf)
+  nennt höchstens 8 Punkte. Für die Schlusswertung bei Überschreiten der
+  Schwelle fehlt ein aktuelles ausgefülltes Beispiel. Die App übernimmt
+  den gemeldeten Endstand. `6:2` bei Zeitablauf und `8:2` bei zweimal
+  Ippon sind Referenzfälle.
+- Bei Aufgabe erhält das aufgebende Kind null Tabellenpunkte und behält
+  seine bisher erzielte Wertung. Der Gegner gewinnt. Als Vorbelegung für
+  den Sieger ist der jeweilige Ippon-Wert vorgeschlagen (4 bzw. 10),
+  der gemeldete Wert soll manuell eintragbar sein. Für kampflose Ergebnisse
+  den bestehenden Ablauf wiederverwenden. Bei Disqualifikation im
+  Acht-Punkte-System ist `0:8` als bayerische Referenz belegt.
+  [BJV-Berichtsmappe 2025, S. 35](https://www.bayernjudo.de/media/com_eventbooking/Berichtsmappe2025.pdf)
+
 ## Offene Entscheidungen vor der Umsetzung
 
 | Punkt | Was geklärt werden muss | Vorschlag oder erforderlicher Nachweis |
 | --- | --- | --- |
 | Geltende Regeln für Altstände | Welche Wertungen stehen tatsächlich auf den ursprünglichen Kampfzetteln des ersten Einsatzes? | Für die künftige Auswertung ist ein gemeinsamer Regelsatz für U11 und jünger festgelegt. Für Korrekturen am Altstand die ursprünglichen Kampfzettel heranziehen. |
-| Erfassung je Regelsatz | Erlaubte Werte für beide Kinder, Punktgrenze einschließlich Überschreitung, Rolle von Yuko und Strafen, Sieg bei gleichem technischen Stand, Remis und Eingabeformat bei Additionswertung. | Mit der sportlichen Leitung Rechenbeispiele für normalen Sieg, Gleichstand und Grenzfall festlegen. Endstand bzw. Unterbewertung und entschiedenen Kampfausgang erfassen. |
-| Poolauswertung und Sonderfälle | Tabellenpunkte, Unterbewertung des unterlegenen Kindes, Rangfolge und geteilte Plätze, Aufgabe, Nichtantritt, Rückzug, Disqualifikation und beidseitige Sonderfälle. Geltung der Zweierpool-Serie je Regelsatz. | Die derzeitigen Regeln aus E-02, E-08, E-10 bis E-16, O-12, O-14 und O-16 einzeln abgleichen. Änderungen anhand erwarteter Platzierungen und mindestens eines Beispiels für kampflosen Sieg festhalten. |
+| Erfassung je Regelsatz | Eingabebereich und Anzeige bei gemeldeten Werten oberhalb von 8 sowie Vorbelegung bei Aufgabe. | Den gemeldeten Ausgang und beide Wertungen übernehmen. Prüfen, ob ein Hinweis bei ungewöhnlichen Werten für den Tisch genügt. |
+| Poolauswertung und Sonderfälle | Die bisherigen Abläufe auf beide Wertungssysteme übertragen. | Im Review die Regeln aus E-02, E-08, E-10 bis E-16, O-12, O-14 und O-16 mit den neuen Beispielen abgleichen. Tabellenpunkte und Rangfolge bleiben Ausgangspunkt. |
 | Altersklasse je Teilnahme | Überlappende Jahrgänge, Kinder ohne zugeordnete Klasse und benutzerdefinierte Klassen. Wie werden manuelle und Freundschaftspools zugeordnet? | Eindeutige tatsächliche Startklasse je Teilnahme verwenden. Bei mehreren Möglichkeiten die Klasse ausdrücklich wählen. Die jüngste Klasse über eine definierte Reihenfolge der konfigurierten Klassen bestimmen. Fehlende Zuordnungen auf Kachel und Poolseite anzeigen und vor Beginn der Wertung klären. |
-| Bestehender Turnierstand | Welche vollständig erfassten Alt-Pools sollen automatisch als abgeschlossen gelten, und welche brauchen eine fachliche Nachprüfung? Welche Papierlisten sind verfügbar? | Bestehenden Stand sichern. Vollständigkeit und fachliche Gültigkeit getrennt prüfen. Vollständige Alt-Pools unter beibehaltener, für diesen Pool bestätigter Wertung übernehmen. Wieder geöffnete oder fachlich unklare Alt-Pools zur Prüfung vorlegen. Falsch erfasste Werte aus den Original-Kampfzetteln korrigieren. |
-| Wiederöffnung und Status | Bisher wird bewusst abgeschlossen. Für reguläres Speichern ist automatischer Abschluss gewünscht. Soll nach einer wertungswirksamen Statuskorrektur weiterhin bewusst bestätigt werden? | „Erneut prüfen“ nach Rückzug oder Disqualifikation mit Auswirkung auf einen abgeschlossenen Pool beibehalten. Wird nur ein Pflichtkampf wieder erforderlich, nach Nachtrag wieder automatisch abschließen. „Ausgewertet“ erst bei einem eigenen Arbeitsschritt einführen. |
+| Bestehender Turnierstand | Welche Papierlisten stehen für die Prüfung der alten Wertungen zur Verfügung? | Gespeicherte Werte, verwendetes System und vorhandenen Abschluss übernehmen. Vollständige offene Alt-Pools manuell abschließen. Einzelne fehlerhafte Ergebnisse über die gewöhnliche Eingabe anhand der Kampfzettel korrigieren. |
+| Planungspriorität | Wie sollen Gewichtswunsch und Wunsch zur zulässigen Startklasse bei einem Konflikt gegeneinander zählen? | Vorschlag für die Umsetzung ist, nach den bestehenden Zielen für Poolgrößen zuerst Gewichtswünsche und dann Startklassenwünsche zu berücksichtigen. Danach die relative Gewichtsspanne minimieren. |
 | Kleinstes Zielgerät | Auflösung und Skalierung des betroffenen Rechners fehlen. | Mit dem tatsächlichen Gerät abnehmen. Bis dahin 1366 × 768 bei 125 % und 1280 × 720 bei 150 % als Prüfmuster verwenden. |
 
 ## Umsetzung und Abnahme
+
+Nach Abschluss des Planreviews folgt die Umsetzung in eigenständig
+prüfbaren Paketen. Wertung und Bestandsdaten, Poolstatus und Kacheln,
+Fensterlayout und Zuordnungswünsche erhalten jeweils eigene Prüfkriterien.
+Nach jedem Paket den Diff und die betroffenen Abläufe unabhängig vom
+Implementierungsschritt prüfen, Befunde beheben und das geprüfte Paket
+selbstständig committen. Abhängige Folgearbeiten erst auf dem geprüften
+Stand aufbauen. Der Nutzer erhält nach Abschluss ein gemeinsames Review
+mit Commitübersicht, Prüfergebnissen und offenen Einschränkungen. Eine
+fachliche Entscheidung, die ein Ergebnis verändert und sich aus dem Plan
+nicht ableiten lässt, gezielt klären.
 
 1. **Regelsatz und Datenhaltung.** In
    [domain.py](../src/stadtmeisterschaft/domain.py) und
@@ -54,8 +94,8 @@ Tabellenpunkte für Sieg, Remis oder Niederlage.
    niedrigsten Klasse nicht stillschweigend übergangen werden. Vor Start wird
    aus der Besetzung gerechnet. Beim Start, bei der ersten gespeicherten
    Wertung oder bei einer automatischen Statuswertung dieselbe Klassenauswahl
-   samt Regelsatzversion im Pool fixieren. Bei erlaubter Rücknahme eines Starts
-   ohne Ergebnisse die Fixierung wieder freigeben. Spätere Änderungen an
+   samt Regelsatzversion im Pool fixieren. Der Pool speichert das wirksame
+   System ab seiner ersten dieser Aktionen dauerhaft. Spätere Änderungen an
    Konfiguration, Teilnehmerstatus oder regulären Pools dürfen die Wertung
    eines gestarteten Freundschaftspools nicht umdeuten.
 
@@ -83,31 +123,35 @@ Tabellenpunkte für Sieg, Remis oder Niederlage.
    gemischtem U8/U11- und Freundschaftspool, unklarer Zuordnung, Sonderwertungen
    sowie konsistentem Ergebnis in Kachel, Poolansicht und PDF.
 
-3. **Pool automatisch abschließen.** In
-   [domain.py](../src/stadtmeisterschaft/domain.py) den Abschluss nach dem
-   erfolgreichen Speichern aller Pflichtkämpfe in derselben Änderung
-   setzen. Ein unvollständiger Pool bleibt gestartet und zeigt den
-   Fortschritt. Zwei Siege desselben Kindes genügen im Zweierpool, wenn der
-   dritte Kampf dadurch optional ist. Leere Pools und Einzelpools erhalten
-   keine Platzierung. Nach einer Korrektur, die den dritten Kampf wieder zur
-   Pflicht macht, den Abschluss sofort aufheben, den Grund systemweit
-   anzeigen und vorhandene dritte Ergebnisse behalten. Bei Rückzug oder
-   Disqualifikation den bestätigten Ablauf aus der offenen Entscheidung oben
-   abbilden. In [pool_page.py](../src/stadtmeisterschaft/ui/pool_page.py)
-   die Schaltfläche für die ausdrückliche Bestätigung nur für den verbleibenden
-   Prüfungsfall verwenden. Abnahme mit vollständigem Pool, 2:0/1:1-Wechsel,
-   Statusänderung, Bestandsdaten und fehlgeschlagenem Speichern.
+3. **Vollständigkeit anzeigen und den Pool manuell abschließen.** In
+   [domain.py](../src/stadtmeisterschaft/domain.py) die vorhandene Prüfung
+   der Pflichtkämpfe für den Status „Vollständig“ verwenden. Zwei Siege
+   desselben Kindes genügen im Zweierpool, wenn der dritte Kampf dadurch
+   optional ist. Den Abschluss weiterhin über „Pool abschließen“ in
+   [pool_page.py](../src/stadtmeisterschaft/ui/pool_page.py) auslösen.
+   Ergebnisse bleiben auch nach Abschluss über dieselbe Eingabe korrigierbar.
+   Die Auswertung wird beim Speichern sofort aktualisiert. Vorschlag für
+   die einfache Statusableitung ist, den Abschluss bei einer Korrektur zu
+   behalten, solange alle Pflichtkämpfe vorliegen. Fehlt wieder ein
+   Pflichtkampf, zeigt die App den fehlenden Kampf an. Nach dem Nachtrag
+   ist der Pool wieder vollständig und kann manuell abgeschlossen werden.
+   Dieselbe Regel für Vollständigkeit und Abschluss gilt nach einer
+   Statuswertung. Die bisherige ausdrückliche Wiederbestätigung aus O-14
+   entsprechend vereinfachen.
+   Abnahme mit vollständigem und manuell abgeschlossenem Pool, Korrektur
+   nach Abschluss, 2:0/1:1-Wechsel und fehlgeschlagenem Speichern.
 
 4. **Kachelansicht und Statusfilter ergänzen.** In
    [main_window.py](../src/stadtmeisterschaft/ui/main_window.py) eine gemeinsame
    Statusableitung für Beschriftung, Gestaltung und Filter nutzen. Die Filter
-   „Alle“, „Offen“, „Gestartet“, „Abgeschlossen“ und „Erneut prüfen“ mit
+   „Alle“, „Offen“, „Gestartet“, „Vollständig“ und „Abgeschlossen“ mit
    Pooltyp und Lesezeichen kombinieren. Eine abgeschlossene Kachel erhält
    Häkchen, Statuswort und eigene Gestaltung. Die Liste zeigt bei vollständiger
-   Auswertung die Plätze in aufsteigender Reihenfolge. Gleiche Plätze bleiben
-   gleich und halten eine stabile Reihenfolge. Ein noch zu prüfendes Ergebnis
-   trägt den Hinweis „vorläufig“. Bei fehlenden Pflichtkämpfen erscheinen
-   keine Plätze. Disqualifizierte Kinder bleiben ausgegraut am Ende.
+   Auswertung die Plätze in aufsteigender Reihenfolge. Bei geteilten Plätzen
+   die bisherige Teilnehmerreihenfolge verwenden. Vor dem manuellen
+   Abschluss erscheinen die Plätze als vorläufig. Bei fehlenden
+   Pflichtkämpfen erscheinen keine Plätze. Disqualifizierte Kinder bleiben
+   ausgegraut am Ende.
    [compact_participants.py](../src/stadtmeisterschaft/ui/compact_participants.py)
    bei der Platzanzeige und dem Zeilenumbruch berücksichtigen. Die sichtbare
    Sortierung darf die Kampfreihenfolge oder die Zuordnung über Teilnehmer-ID
@@ -155,7 +199,7 @@ Regelsätzen beginnen. Die neue Wertung wird nach fachlicher Freigabe samt
 Übernahme der Altstände ausgeliefert. Bis dahin bleibt im Plan jede
 unbelegte Zuordnung als offene Entscheidung sichtbar.
 
-## Vorschlag für Zuordnungswünsche bei der Poolplanung
+## Zuordnungswünsche bei der Poolplanung
 
 In der Teilnehmerliste erhält jedes Kind nach dem Import die Option
 **Zuordnungswunsch** mit „Ausgewogen“ als Standard, „Eher leichtere Gegner“
@@ -169,26 +213,31 @@ Bestehende Altersklassen-, Geschlechts- und Gewichtsgrenzen gelten weiter.
 Insbesondere ist das schwerste Kind eines automatisch gebildeten Pools
 höchstens zehn Prozent schwerer als das leichteste. Im regulären Planer
 müssen alle Kinder einer gemeinsamen zulässigen Startklasse angehören.
-Ein Wunsch nach mehr Herausforderung erlaubt daher keinen Wechsel in eine
-sonst unzulässige Altersklasse.
+Die Gewichtspräferenz richtet sich nach den tatsächlichen Gewichten der
+anderen Kinder im Pool. Eine größere Gewichtsspanne innerhalb der
+bestehenden Toleranz ist zulässig, wenn sie Wünsche besser erfüllt.
 
-In [pool_planning.py](../src/stadtmeisterschaft/pool_planning.py) lässt sich
-nach den bestehenden Zielen für Poolgrößen und Einzelpools pro Kind
-bewerten, wie viele Gegner in der gewünschten Gewichtsrichtung liegen
-und wie stark das mittlere Gegnergewicht abweicht. Mehrere Wünsche werden
-gemeinsam abgewogen. Die Gewichtsspanne bleibt ein Optimierungsziel, damit
-ein einzelner Wunsch den restlichen Pool nicht unnötig auseinanderzieht.
-Die genaue Gewichtung sollte an anonymisierten Beispielen verglichen werden.
+In [pool_planning.py](../src/stadtmeisterschaft/pool_planning.py) nach den
+bestehenden Zielen für Poolgrößen und Einzelpools die Wunscherfüllung
+einbeziehen. Vorschlag ist, einen Gewichtswunsch als erfüllt zu zählen,
+wenn das mittlere Gewicht der anderen Kinder im Pool in der gewünschten
+Richtung liegt. Unter gleich guten Wunschzuordnungen die relative
+Gewichtsspanne minimieren.
 Ein Kind mit 30 kg könnte bei „Eher leichtere Gegner“ etwa mit 28-kg-Kindern
 und bei „Eher schwerere Gegner“ etwa mit 32-kg-Kindern eingeteilt werden,
 sofern der jeweilige gesamte Pool zulässig ist. Wenn sich ein Wunsch nicht
 erfüllen lässt, bleibt die beste zulässige Zuordnung möglich.
 
-Offen ist, ob bei mehreren bereits erlaubten Startklassen auch die höhere
-Klasse als Wunsch berücksichtigt werden soll. Für einen ersten Schritt
-genügt die Gewichtsrichtung. Bei späterer Alterspräferenz müssen tatsächliche
-Startklasse und daraus folgende Poolwertung in der Vorschau erkennbar sein.
-Für die Umsetzung wären Teilnehmermodell und Importabgleich, die Bedienung
-in der Übersicht und die Planungstests zu ergänzen. Abnahmefälle sind
+Bei mehreren bereits zulässigen Startklassen bevorzugt „Eher schwerere
+Gegner“ zusätzlich eine höhere Klasse. „Eher leichtere Gegner“ bevorzugt
+eine niedrigere Klasse ausschließlich bei einer echten Überschneidung, etwa
+wenn derselbe Jahrgang nach der Ausschreibung in U9 und U11 starten darf.
+Die Präferenz schafft keine Startberechtigung und erzwingt keine Klasse.
+Die tatsächliche gemeinsame Startklasse und das daraus folgende
+Wertungssystem sind vor dem Poolstart erkennbar.
+
+Für die Umsetzung Teilnehmermodell und Importabgleich, die Bedienung
+in der Übersicht sowie die Planungstests ergänzen. Abnahmefälle sind
 unveränderte Einteilung ohne Wünsche, passende und widersprüchliche Wünsche,
-keine passende Alternative, erneuter Import und unveränderte harte Grenzen.
+keine passende Alternative, Klassenwahl bei Doppeljahrgängen, erneuter
+Import und unveränderte harte Grenzen.
