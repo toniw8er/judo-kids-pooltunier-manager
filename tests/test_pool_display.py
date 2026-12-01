@@ -16,6 +16,7 @@ from devtools.helpers import demo_window
 from stadtmeisterschaft.domain import AgeClass, FightResult, Participant, Pool, RuleError, Tournament
 from stadtmeisterschaft.output import draw_pool, write_pdf
 from stadtmeisterschaft.storage import Store
+from stadtmeisterschaft.ui.compact_participants import FIELDS_ROLE
 from stadtmeisterschaft.ui.pool_page import PoolPage
 from stadtmeisterschaft.ui.main_window import MIME
 from stadtmeisterschaft.ui.planning_details import class_text, participant_planning_text, pool_planning_notes
@@ -131,10 +132,19 @@ class PlanningOverviewTests(unittest.TestCase):
         self.window.move("b", "")
         self.assertEqual(self.visible_ids(), {"Pool 01", "Pool 02"})
         self.window.pool_filter.setCurrentIndex(self.window.pool_filter.findData("friendship"))
+        self.window.status_filter.setCurrentIndex(self.window.status_filter.findData("complete"))
+        self.window.bookmarks_only.setChecked(True)
+        expected = [p.id for p in self.window.state.sorted_pools() if p.members]
         with patch("stadtmeisterschaft.ui.main_window.QFileDialog.getSaveFileName", return_value=(str(self.folder / "p.pdf"), "")), \
-             patch("stadtmeisterschaft.ui.main_window.write_pdf") as write:
+             patch("stadtmeisterschaft.ui.main_window.write_pdf") as write, \
+             patch("stadtmeisterschaft.ui.main_window.QPrintPreviewDialog") as preview, \
+             patch("stadtmeisterschaft.ui.main_window.paint_document") as paint:
             self.window.export_pdf()
-            self.assertEqual([p.id for p in write.call_args.args[2]], [p.id for p in self.window.state.sorted_pools()])
+            self.window.preview()
+            render, = preview.return_value.paintRequested.connect.call_args.args
+            render(object())
+            self.assertEqual([p.id for p in write.call_args.args[2]], expected)
+            self.assertEqual([p.id for p in paint.call_args.args[2]], expected)
         self.window.change(lambda state: state.delete_pool("Pool 03"), "Entfernt")
         self.assertEqual(self.visible_ids(), set())
         self.assertIn("Keine passenden Pools", self.window.filter_count.text())
@@ -168,19 +178,109 @@ class PlanningOverviewTests(unittest.TestCase):
                          (regular, "Pool 02", friendship, "Pool 03")])
         self.assertTrue(window.store.load().pool(friendship).started)
 
-        pool_filter = window.pool_filter
-        pool_filter.setCurrentIndex(pool_filter.findData("started"))
-        self.assertEqual(self.visible_ids(), {regular, friendship})
+        status_filter = window.status_filter
+        status_filter.setCurrentIndex(status_filter.findData("started"))
+        self.assertEqual(self.visible_ids(), {"", regular, friendship})
         use_menu(friendship, "Start zurücknehmen")
-        self.assertEqual(self.visible_ids(), {regular})
-        pool_filter.setCurrentIndex(pool_filter.findData("unstarted"))
-        self.assertEqual(self.visible_ids(), {"Pool 02", "Pool 03", friendship})
+        self.assertEqual(self.visible_ids(), {"", regular})
+        status_filter.setCurrentIndex(status_filter.findData("open"))
+        self.assertEqual(self.visible_ids(), {"", "Pool 02", "Pool 03", friendship})
 
         window.change(lambda state: state.save_pool("Pool 02", "", {"1": FightResult("1:0", 10, 0)}),
                       "Ergebnis gespeichert.")
-        pool_filter.setCurrentIndex(pool_filter.findData("started"))
+        status_filter.setCurrentIndex(status_filter.findData("started"))
         use_menu("Pool 02", "Start zurücknehmen", enabled=False)
         self.assertTrue(window.store.load().pool("Pool 02").started)
+
+    def test_pool_status_filters_follow_completion_reopening_and_bookmarks_for_both_pool_types(self):
+        window = self.window
+        self.assertTrue(window.change(lambda state: state.move("a", "Pool 03"), ""))
+        win = FightResult("0:1", 0, 10)
+        loss = FightResult("1:0", 10, 0)
+        for kind, pool_id in [("regular", "Pool 02"), ("friendship", "Pool 03")]:
+            with self.subTest(kind=kind):
+                window.pool_filter.setCurrentIndex(window.pool_filter.findData(kind))
+                window.bookmarks_only.setChecked(True)
+                self.assertEqual(self.visible_ids(), set())
+                self.assertTrue(window.change(lambda state: setattr(state.pool(pool_id), "bookmark", ""), ""))
+                for action, key, label in [
+                    (None, "open", "Offen"),
+                    (lambda state: state.save_pool(pool_id, "", {"1": win}), "started", "Gestartet"),
+                    (lambda state: state.save_pool(pool_id, "", {"1": win, "2": win}),
+                     "complete", "Vollständig · Vorläufige Platzierungen"),
+                    (lambda state: state.complete_pool(pool_id), "closed", "Abgeschlossen"),
+                    (lambda state: state.save_pool(pool_id, "", {"1": win, "2": loss}),
+                     "started", "Gestartet"),
+                    (lambda state: state.save_pool(pool_id, "", {"1": win, "2": loss, "3": win}),
+                     "complete", "Vollständig · Vorläufige Platzierungen"),
+                ]:
+                    if action:
+                        self.assertTrue(window.change(action, ""), window.message.text())
+                    self.assertTrue(window.pool_details[pool_id].text().startswith(label + " · "))
+                    self.assertEqual(window.cards[pool_id].property("poolStatus"), key)
+                    check = window.closed_icons[pool_id]
+                    self.assertEqual(check.isHidden(), key != "closed")
+                    self.assertFalse(check.pixmap().isNull())
+                    rows = window.lists[pool_id]
+                    name = rows.item(0).data(FIELDS_ROLE)[0][0]
+                    first, second = window.state.pool(pool_id).members
+                    expected_name = ("1. " + window.state.participant(second).name if key in {"complete", "closed"}
+                                     else window.state.participant(first).name)
+                    self.assertEqual(name, expected_name)
+                    for filter_key in ("open", "started", "complete", "closed"):
+                        window.status_filter.setCurrentIndex(window.status_filter.findData(filter_key))
+                        self.assertEqual(self.visible_ids(), {pool_id} if filter_key == key else set())
+                window.status_filter.setCurrentIndex(0)
+
+    def test_ranked_rows_keep_ties_in_member_order_and_disqualified_at_end(self):
+        pool_id = "Pool 02"
+        window = self.window
+        members = ["a", "d", "c", "b"]
+
+        def finish(state):
+            state.move("c", pool_id)
+            state.move("d", pool_id)
+            state.pool(pool_id).members = members.copy()
+            state.set_participant_status("d", "disqualified")
+            results = dict(state.pool(pool_id).results)
+            results.update({"2": FightResult("0:1", 0, 10), "3": FightResult("0:0", 5, 5),
+                            "5": FightResult("0:1", 0, 10)})
+            state.save_pool(pool_id, "", results)
+            state.complete_pool(pool_id)
+
+        self.assertTrue(window.change(finish, ""), window.message.text())
+        items = window.lists[pool_id]
+        rows = [items.item(i) for i in range(items.count())]
+        self.assertEqual([item.data(Qt.ItemDataRole.UserRole) for item in rows], ["b", "a", "c", "d"])
+        self.assertEqual([item.data(FIELDS_ROLE)[0][0] for item in rows],
+                         ["1. Bea Jung", "2. Anna Jung", "2. Clara Alt", "Dora Leicht"])
+        self.assertEqual(rows[-1].foreground().color().name(), "#666666")
+        self.assertEqual(rows[-1].background().color().name(), "#e4e4e4")
+        self.assertIn("Disqualifiziert", rows[-1].text())
+        window.show_participant("a", pool_id)
+        self.assertEqual(items.selectedItems(), [rows[1]])
+        persisted = window.store.load().pool(pool_id)
+        self.assertEqual(persisted.members, members)
+        self.assertEqual(persisted.fight_order, [(1, 2), (3, 4), (1, 3), (2, 4), (1, 4), (2, 3)])
+
+    def test_unassigned_strip_stays_available_under_status_filter_and_respects_bookmarks(self):
+        window = self.window
+        window.status_filter.setCurrentIndex(window.status_filter.findData("closed"))
+        self.assertEqual(self.visible_ids(), {""})
+        self.assertTrue(window.change(lambda state: setattr(state.participant("d"), "bookmark", ""), ""))
+        unassigned = window.lists[""]
+        row = unassigned.item(1)
+        self.assertEqual(row.data(Qt.ItemDataRole.UserRole), "e")
+        row.setSelected(True)
+        window.bookmarks_only.setChecked(True)
+        self.assertEqual(self.visible_ids(), {""})
+        self.assertFalse(unassigned.item(0).isHidden())
+        self.assertTrue(row.isHidden())
+        self.assertFalse(unassigned.selectedItems())
+        window.show_participant("e", "")
+        self.assertEqual(window.status_filter.currentData(), "all")
+        self.assertFalse(window.bookmarks_only.isChecked())
+        self.assertEqual(unassigned.selectedItems(), [row])
 
     def test_sections_reflow_without_mixing_pool_types_or_changing_state(self):
         for _ in range(5):
@@ -235,7 +335,7 @@ class PlanningOverviewTests(unittest.TestCase):
             state.move("a", "Pool 03")
         self.window.change(prepare, "Langer Name und Freundschaftsteilnahme")
         self.window.show()
-        for width in (1900, 1050, 1500, 1050):
+        for width in (1900, 1050, 970, 1500, 1050):
             with self.subTest(width=width):
                 self.window.resize(width, 950)
                 for _ in range(15):
@@ -244,7 +344,9 @@ class PlanningOverviewTests(unittest.TestCase):
                 for pid, items in self.window.lists.items():
                     if items.isHidden():
                         continue
-                    self.assertTrue(self.window.cards[pid].rect().contains(items.geometry()), pid)
+                    card = self.window.cards[pid]
+                    self.assertTrue(card.rect().contains(items.geometry()), pid)
+                    self.assertTrue(card.parentWidget().rect().contains(card.geometry()), pid)
                     self.assertEqual(items.verticalScrollBar().maximum(), 0, pid)
                     for i in range(items.count()):
                         self.assertTrue(items.viewport().rect().contains(items.visualItemRect(items.item(i))), pid)
@@ -546,13 +648,13 @@ class PoolDisplayUiTests(unittest.TestCase):
                 page.start_button.click()
                 self.assertTrue(Store(folder).load().pool(pool_id).started)
                 self.assertIn("Gestartet", window.pool_details[pool_id].text())
-                self.assertTrue(window.cards[pool_id].property("started"))
+                self.assertEqual(window.cards[pool_id].property("poolStatus"), "started")
                 planned = deepcopy(window.state)
                 planned.recreate_regular_pools()
                 self.assertEqual(planned.pool(pool_id).members, ["a", "b"])
 
                 page.start_button.click()
-                self.assertFalse(window.cards[pool_id].property("started"))
+                self.assertEqual(window.cards[pool_id].property("poolStatus"), "open")
                 self.assertFalse(Store(folder).load().pool(pool_id).started)
 
                 for combo, value in zip(page.editors[0], ("1:0", 10, 0)):
@@ -566,11 +668,11 @@ class PoolDisplayUiTests(unittest.TestCase):
                 for combo in page.editors[0]:
                     combo.setCurrentIndex(combo.findData(None))
                 self.assertTrue(page.save())
-                self.assertTrue(window.cards[pool_id].property("started"))
+                self.assertEqual(window.cards[pool_id].property("poolStatus"), "started")
                 self.assertEqual(page.start_button.text(), "Start zurücknehmen")
                 page.start_button.click()
                 self.assertFalse(Store(folder).load().pool(pool_id).started)
-                self.assertIn("Noch nicht gestartet", window.pool_details[pool_id].text())
+                self.assertIn("Offen", window.pool_details[pool_id].text())
             finally:
                 page.close()
                 window.close()

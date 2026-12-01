@@ -152,6 +152,64 @@ def scoring_examples(app, folder, examples):
     window.close()
 
 
+def pool_status_examples(app, folder, examples):
+    window = Window(folder)
+
+    def prepare(state):
+        state.is_demo = True
+        state.participants = demo(10).participants
+        state.configure("Stadtmeisterschaft · Poolstatus", "2026-11-18", [AgeClass("U11", [2017], True)])
+        for person in state.participants:
+            person.birth_year, person.weight_grams = 2017, 25000
+        state.participants[0].last_name += " von Bergmann-Langenfeld"
+        closed = []
+        win = FightResult("0:1", 0, 10)
+        for kind in ("regular", "friendship"):
+            for name, indexes in [
+                ("Noch ohne Start", [4, 5]),
+                ("Erster Kampf gewertet", [6, 7]),
+                ("Alle Pflichtkämpfe gewertet", [8, 9]),
+                ("Geteilter zweiter Platz", [0, 1, 2, 3]),
+            ]:
+                pool_id = state.create_pool(kind, name)
+                for i in indexes:
+                    state.move(state.participants[i].id, pool_id)
+                if indexes == [6, 7]:
+                    state.save_pool(pool_id, name, {"1": win})
+                elif indexes == [8, 9]:
+                    state.save_pool(pool_id, name, {"1": win, "2": win})
+                elif len(indexes) == 4:
+                    closed.append(pool_id)
+
+        state.set_participant_status(state.participants[1].id, "disqualified")
+        for pool_id in closed:
+            pool = state.pool(pool_id)
+            results = pool.results | {"2": win, "3": FightResult("0:0", 5, 5), "5": win}
+            state.save_pool(pool_id, pool.name, results)
+            state.complete_pool(pool_id)
+
+    assert window.change(prepare, "Prüfmuster Poolstatus"), window.message.text()
+    window.resize(1900, 1000)
+    window.show()
+    for kind in ("regular", "friendship", "all"):
+        window.pool_filter.setCurrentIndex(window.pool_filter.findData(kind))
+        if kind == "all":
+            window.status_filter.setCurrentIndex(window.status_filter.findData("complete"))
+            window.resize(1050, 900)
+        for _ in range(15):
+            app.processEvents()
+        window.grab().save(str(examples / f"poolstatus-{kind}.png"))
+    window.status_filter.setCurrentIndex(0)
+    window.resize(970, 830)
+    for _ in range(15):
+        app.processEvents()
+    closed_friend = next(pool.id for pool in window.state.pools if pool.is_friendship and pool.completed)
+    window.scroll.ensureWidgetVisible(window.cards[closed_friend])
+    app.processEvents()
+    window.grab().save(str(examples / "poolstatus-freundschaft-schmal.png"))
+    window.close()
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     font = Path("C:/Windows/Fonts/segoeui.ttf")
@@ -555,6 +613,7 @@ def main():
         search_window.close()
         sidebar_examples(app, Path(directory) / "orga-notizen", examples)
         scoring_examples(app, Path(directory) / "acht-punkte", examples)
+        pool_status_examples(app, Path(directory) / "poolstatus", examples)
     print(f"Prüfmuster erzeugt: {examples}")
 
 

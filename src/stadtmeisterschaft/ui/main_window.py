@@ -29,6 +29,20 @@ from stadtmeisterschaft.ui.planning_details import (FriendshipLinks, PlanningWar
     participant_planning_text, pool_planning_notes, warning_summary)
 
 MIME = "application/x-stadtmeisterschaft-participant"
+POOL_STATUS_LABELS = {
+    "open": "Offen",
+    "started": "Gestartet",
+    "complete": "Vollständig",
+    "closed": "Abgeschlossen",
+}
+
+
+def overview_pool_status(pool):
+    if pool.completed:
+        return "closed"
+    if pool.ready_to_complete:
+        return "complete"
+    return "started" if pool.started else "open"
 
 
 class ParticipantList(QListWidget):
@@ -150,8 +164,22 @@ class PoolHeader(QPushButton):
         painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
+class PoolGrid(QGridLayout):
+    """Berücksichtigt die tatsächlich umgebrochene Kartenhöhe pro Rasterzeile."""
+    def fit_rows(self):
+        heights = [0] * self.rowCount()
+        for index in range(self.count()):
+            row, _, _, _ = self.getItemPosition(index)
+            height = self.itemAt(index).widget().minimumHeight()
+            heights[row] = max(heights[row], height)
+        for row, height in enumerate(heights):
+            self.setRowMinimumHeight(row, height)
+
+
 class PoolCard(QFrame):
     """Die Kartenhöhe berücksichtigt auch umgebrochene Labels und Kinderzeilen."""
+    height_changed = Signal()
+
     def __init__(self):
         super().__init__()
         self.fit_timer = QTimer(self)
@@ -160,7 +188,10 @@ class PoolCard(QFrame):
 
     def fit_height(self):
         if self.layout():
-            self.setMinimumHeight(self.layout().totalHeightForWidth(self.width()))
+            height = self.layout().totalHeightForWidth(self.width())
+            if height != self.minimumHeight():
+                self.setMinimumHeight(height)
+                self.height_changed.emit()
 
     def event(self, event):
         result = super().event(event)
@@ -265,16 +296,25 @@ class Window(QMainWindow):
         filter_row.addWidget(QLabel("Pools anzeigen:"))
         self.pool_filter = QComboBox()
         for label, key in [("Alle", "all"), ("Reguläre Pools", "regular"),
-                           ("Einzelpools", "single"), ("Freundschaftspools", "friendship"),
-                           ("Gestartete Pools", "started"), ("Ungestartete Pools", "unstarted")]:
+                           ("Einzelpools", "single"), ("Freundschaftspools", "friendship")]:
             self.pool_filter.addItem(label, key)
         self.pool_filter.setToolTip("Filtert nur die Übersicht. Sammel-PDF und Druckvorschau enthalten weiterhin alle belegten Pools.")
         self.pool_filter.currentIndexChanged.connect(self.apply_pool_filter)
         filter_row.addWidget(self.pool_filter)
+        status_label = QLabel("&Status:")
+        self.status_filter = QComboBox()
+        self.status_filter.addItem("Alle", "all")
+        for key, label in POOL_STATUS_LABELS.items():
+            self.status_filter.addItem(label, key)
+        status_label.setBuddy(self.status_filter)
+        filter_row.addWidget(status_label)
+        filter_row.addWidget(self.status_filter)
+        self.status_filter.currentIndexChanged.connect(self.apply_pool_filter)
         self.bookmarks_only = QCheckBox("Nur mit Lesezeichen")
         self.bookmarks_only.toggled.connect(self.apply_pool_filter)
         filter_row.addWidget(self.bookmarks_only)
         self.filter_count = QLabel()
+        self.filter_count.setWordWrap(True)
         filter_row.addWidget(self.filter_count)
         filter_row.addStretch()
         self.sidebar_button = QPushButton("Suche && Orga-Notizen · 0")
@@ -327,7 +367,15 @@ class Window(QMainWindow):
             QFrame#card, QFrame#unassignedCard { background: white; border: 1px solid #d4dde5; border-radius: 6px; }
             QFrame#friendshipSection { background: #edf4ff; border: 1px solid #8daee0; border-radius: 6px; }
             QFrame#friendshipCard { background: white; border: 1px solid #becfe5; border-radius: 6px; }
-            QFrame#card[started="true"], QFrame#friendshipCard[started="true"] { border: 2px solid #24734d; }
+            QFrame#card[poolStatus="started"], QFrame#friendshipCard[poolStatus="started"] {
+                border: 2px solid #557a99;
+            }
+            QFrame#card[poolStatus="complete"], QFrame#friendshipCard[poolStatus="complete"] {
+                border: 2px solid #936916; background: #fff9eb;
+            }
+            QFrame#card[poolStatus="closed"], QFrame#friendshipCard[poolStatus="closed"] {
+                border: 2px solid #24734d; background: #eaf5ee;
+            }
             QListWidget { border: none; background: white; font-size: 13px; }
             QListWidget::item:selected { background: #b9dcf0; color: #142f42; }
             QPlainTextEdit#contextInfo { background: #edf4f8; color: #243447; border: 1px solid #d4dde5;
@@ -470,7 +518,7 @@ class Window(QMainWindow):
             heading = QLabel(label)
             heading.setObjectName("sectionTitle")
             section_layout.addWidget(heading)
-            grid = QGridLayout()
+            grid = PoolGrid()
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setSpacing(10)
             section_layout.addLayout(grid)
@@ -479,6 +527,8 @@ class Window(QMainWindow):
         self.board_columns = 0
         self.lists, self.headers, self.pool_details, self.warning_labels = {}, {}, {}, {}
         self.friendship_links = {}
+        self.closed_icons = {}
+        closed_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton).pixmap(14, 14)
         entries = [("", "Noch ohne Pool")] + [(p.id, p.id) for p in self.state.sorted_pools()]
         for pool_id, label in entries:
             pool = self.state.pool(pool_id) if pool_id else None
@@ -494,10 +544,19 @@ class Window(QMainWindow):
             layout.addWidget(header)
             detail = QLabel()
             detail.setWordWrap(True)
-            layout.addWidget(detail)
             self.pool_details[pool_id] = detail
             if pool_id:
-                for widget in (card, header, detail):
+                detail_row = QHBoxLayout()
+                detail_row.setSpacing(4)
+                check = QLabel()
+                check.setPixmap(closed_icon)
+                check.setFixedSize(closed_icon.deviceIndependentSize().toSize())
+                check.hide()
+                self.closed_icons[pool_id] = check
+                detail_row.addWidget(check, 0, Qt.AlignmentFlag.AlignTop)
+                detail_row.addWidget(detail, 1)
+                layout.addLayout(detail_row)
+                for widget in (card, header, detail, check):
                     install_bookmark_menu(
                         widget, self, "pool", pool_id,
                         extend=lambda menu, current=pool_id: self.add_pool_start_action(menu, current),
@@ -506,6 +565,8 @@ class Window(QMainWindow):
                 links.activated.connect(self.open_pool)
                 layout.addWidget(links)
                 self.friendship_links[pool_id] = links
+            else:
+                layout.addWidget(detail)
             warning = PlanningWarnings()
             layout.addWidget(warning)
             self.warning_labels[pool_id] = warning
@@ -532,7 +593,9 @@ class Window(QMainWindow):
         # Auch ausgeblendete Karten gehören zum aktuellen Board und werden damit freigegeben.
         for pool_id, card in self.cards.items():
             if pool_id:
-                card.setParent(self.section_widgets["friendship" if self.state.pool(pool_id).is_friendship else "regular"])
+                key = "friendship" if self.state.pool(pool_id).is_friendship else "regular"
+                card.setParent(self.section_widgets[key])
+                card.height_changed.connect(self.section_grids[key].fit_rows)
         old = self.scroll.takeWidget()
         if old:
             old.deleteLater()
@@ -561,6 +624,7 @@ class Window(QMainWindow):
             for index, pid in enumerate(ids):
                 self.section_grids[key].addWidget(self.cards[pid], index // columns, index % columns,
                                                  Qt.AlignmentFlag.AlignTop)
+            self.section_grids[key].fit_rows()
         for items in self.lists.values():
             items.fit_height()
 
@@ -583,22 +647,33 @@ class Window(QMainWindow):
         assigned = {pid for pool in self.state.pools if not pool.is_friendship for pid in pool.members}
         for pool_id, items in self.lists.items():
             items.clear()
+            places = {}
+            pool = None
             if pool_id:
                 pool = self.state.pool(pool_id)
                 card = self.cards[pool_id]
-                if card.property("started") != pool.started:
-                    card.setProperty("started", pool.started)
+                status = overview_pool_status(pool)
+                if card.property("poolStatus") != status:
+                    card.setProperty("poolStatus", status)
                     card.style().unpolish(card)
                     card.style().polish(card)
                     card.update()
-                ids = pool.members
+                if status in {"complete", "closed"}:
+                    rows, _ = self.state.evaluate_pool(pool_id)
+                    places = {row.participant_id: row.place for row in rows if row.place is not None}
+                ids = sorted(pool.members, key=lambda pid: (
+                    self.state.participant(pid).disqualified, places.get(pid, float("inf"))))
                 self.headers[pool_id].setIcon(bookmark_icon(pool.bookmark is not None))
                 self.headers[pool_id].setToolTip(pool.display_name + "\nPool öffnen · Rechtsklick: Poolaktionen"
                     + ("\nLesezeichen: " + (pool.bookmark or "(ohne Notiz)") if pool.bookmark is not None else ""))
                 self.headers[pool_id].setText(("Freundschaftskampf · " if pool.is_friendship else "") + pool.display_name)
                 result = f" · {len(pool.results)} Ergebnisse gespeichert" if pool.results else ""
-                status = (" · Abgeschlossen · Besetzung gesperrt" if pool.completed else
-                          " · Gestartet · Besetzung gesperrt" if pool.started else " · Noch nicht gestartet")
+                status_note = POOL_STATUS_LABELS[status]
+                self.closed_icons[pool_id].setVisible(status == "closed")
+                if status == "complete":
+                    status_note += " · Vorläufige Platzierungen"
+                if pool.started:
+                    status_note += " · Besetzung gesperrt"
                 note = self.state.pool_class_note(pool_id)
                 class_note = " · " + note if note else ""
                 weight_note = self.state.pool_weight_note(pool_id)
@@ -606,7 +681,7 @@ class Window(QMainWindow):
                 class_note += " · Matte: " + pool.mat if pool.mat else ""
                 class_note += f" · Papierstand {pool.print_revision}"
                 extra = "Zusätzliche Teilnahme · " if pool.is_friendship else ""
-                self.pool_details[pool_id].setText(f"{extra}{len(ids)}/5 Kinder{result}{status}{class_note}")
+                self.pool_details[pool_id].setText(f"{status_note} · {extra}{len(ids)}/5 Kinder{result}{class_note}")
                 self.friendship_links[pool_id].refresh(self.state, pool_id)
                 self.warning_labels[pool_id].set_notes(pool_planning_notes(self.state, pool_id))
             else:
@@ -623,20 +698,20 @@ class Window(QMainWindow):
                 self.toggle_unassigned(self.unassigned_expanded)
             for pid in ids:
                 p = self.state.participant(pid)
+                name = f"{places[pid]}. {p.name}" if pid in places else p.name
                 weight = f"{p.weight_grams / 1000:.1f}".replace(".", ",")
                 gender = "W" if p.gender == "F" else p.gender
-                participation = self.state.pool(pool_id) if pool_id else None
                 warnings = self.state.pool_member_warnings(pool_id, pid) if pool_id else []
-                member_class = class_text(self.state, pid, participation)
+                member_class = class_text(self.state, pid, pool)
                 note = ("Hinweis: " + warning_summary(warnings, compact=True)) if warnings else (
                     self.state.participant_planning_note(pid) if not pool_id else "")
                 status_note = "\n" + p.status_label if p.withdrawn or p.disqualified else ""
-                item = QListWidgetItem(f"{p.name}{status_note}\n{weight} kg · {member_class} · Jg. {p.birth_year} · {gender}" + ("\n" + note if note else ""))
-                item.setData(FIELDS_ROLE, ((p.name, weight, member_class, str(p.birth_year), gender),
+                item = QListWidgetItem(f"{name}{status_note}\n{weight} kg · {member_class} · Jg. {p.birth_year} · {gender}" + ("\n" + note if note else ""))
+                item.setData(FIELDS_ROLE, ((name, weight, member_class, str(p.birth_year), gender),
                                           " · ".join(part for part in (status_note.strip(), note) if part)))
                 item.setIcon(bookmark_icon(p.bookmark is not None))
                 item.setData(Qt.ItemDataRole.UserRole, p.id)
-                item.setToolTip("\n".join([participant_planning_text(self.state, pid, participation), p.club, *warnings]))
+                item.setToolTip("\n".join([participant_planning_text(self.state, pid, pool), p.club, *warnings]))
                 item.setBackground(QColor("#edf4f8"))
                 if warnings:
                     item.setForeground(QColor("#7a4000"))
@@ -660,8 +735,7 @@ class Window(QMainWindow):
             return
         reset_filters = self.cards[pool_id].isHidden()
         if reset_filters:
-            self.pool_filter.setCurrentIndex(self.pool_filter.findData("all"))
-            self.bookmarks_only.setChecked(False)
+            self.reset_pool_filters()
         header = self.headers[pool_id]
         header.setFocus()
         original = header.property("navigationBaseStyle") or header.styleSheet()
@@ -683,8 +757,7 @@ class Window(QMainWindow):
             return
         reset_filters = self.cards[pool_id].isHidden() or item.isHidden()
         if reset_filters:
-            self.pool_filter.setCurrentIndex(self.pool_filter.findData("all"))
-            self.bookmarks_only.setChecked(False)
+            self.reset_pool_filters()
         if not pool_id:
             self.headers[""].setChecked(True)
         items.setCurrentItem(item)
@@ -706,29 +779,42 @@ class Window(QMainWindow):
         self.notify(f"{self.state.participant(participant_id).name} · {label}"
                     + (" · Ansichtsfilter zurückgesetzt." if reset_filters else ""))
 
+    def reset_pool_filters(self):
+        self.pool_filter.setCurrentIndex(0)
+        self.status_filter.setCurrentIndex(0)
+        self.bookmarks_only.setChecked(False)
+
     def apply_pool_filter(self):
-        key = self.pool_filter.currentData()
+        kind = self.pool_filter.currentData()
+        status = self.status_filter.currentData()
+        bookmarks_only = self.bookmarks_only.isChecked()
         visible = []
         for pool in sorted(self.state.sorted_pools(), key=lambda pool: not pool.started):
-            if (key == "all" or key == "regular" and not pool.is_friendship
-                    or key == "single" and not pool.is_friendship and len(pool.members) == 1
-                    or key == "friendship" and pool.is_friendship
-                    or key == "started" and pool.started
-                    or key == "unstarted" and not pool.started):
-                if (not self.bookmarks_only.isChecked() or pool.bookmark is not None
-                        or any(self.state.participant(pid).bookmark is not None for pid in pool.members)):
-                    visible.append(pool.id)
-        show_unassigned = key == "all" and (not self.bookmarks_only.isChecked() or any(
-            self.state.participant(self.lists[""].item(i).data(Qt.ItemDataRole.UserRole)).bookmark is not None
-            for i in range(self.lists[""].count())))
-        ordered = ([""] if show_unassigned else []) + visible
-        for i in range(self.lists[""].count()):
-            item = self.lists[""].item(i)
-            item.setHidden(self.bookmarks_only.isChecked() and self.state.participant(
-                item.data(Qt.ItemDataRole.UserRole)).bookmark is None)
+            if status != "all" and status != self.cards[pool.id].property("poolStatus"):
+                continue
+            if not (kind == "all" or kind == "regular" and not pool.is_friendship
+                    or kind == "single" and not pool.is_friendship and len(pool.members) == 1
+                    or kind == "friendship" and pool.is_friendship):
+                continue
+            if (not bookmarks_only or pool.bookmark is not None
+                    or any(self.state.participant(pid).bookmark is not None for pid in pool.members)):
+                visible.append(pool.id)
+        unassigned = self.lists[""]
+        has_marked_unassigned = False
+        for i in range(unassigned.count()):
+            item = unassigned.item(i)
+            marked = self.state.participant(item.data(Qt.ItemDataRole.UserRole)).bookmark is not None
+            has_marked_unassigned |= marked
+            item.setHidden(bookmarks_only and not marked)
+            if item.isHidden():
+                item.setSelected(False)
+        show_unassigned = kind == "all" and (not bookmarks_only or has_marked_unassigned)
+        displayed = set(visible)
+        if show_unassigned:
+            displayed.add("")
         for pool_id, card in self.cards.items():
-            card.setVisible(pool_id in ordered)
-            if pool_id not in ordered:
+            card.setVisible(pool_id in displayed)
+            if pool_id not in displayed:
                 self.lists[pool_id].clearSelection()
         self.visible_pool_ids = visible
         self.arrange_pool_cards()
