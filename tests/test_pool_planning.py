@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit, QPushButton
 
 from devtools.demo_data import demo
 from devtools.helpers import demo_window
 from stadtmeisterschaft.age_class_defaults import suggested_classes
 from stadtmeisterschaft.domain import AgeClass, FightResult, Participant, RuleError, Tournament
-from stadtmeisterschaft.pool_planning import plan_pools
+from stadtmeisterschaft.pool_planning import plan_pool_options, plan_pools, weight_match_ids
 from stadtmeisterschaft.storage import Store
 
 
@@ -24,6 +24,16 @@ def children(weights, years=None, genders=None):
     return [Participant(str(i), "Kind", str(i), "Verein", (years or [2016] * len(weights))[i],
                         (genders or ["M"] * len(weights))[i], w)
             for i, w in enumerate(weights)]
+
+
+def wish_case(components=1):
+    weights = [28000, 28300, 29100, 29200, 30400, 32000, 33000, 34300]
+    people = children([factor * w for factor in range(1, components + 1) for w in weights],
+                      [2018, 2018, 2018, 2019, 2018, 2018, 2016, 2016] * components)
+    for offset in range(0, len(people), 8):
+        people[offset + 4].assignment_preference = "heavier"
+        people[offset + 5].assignment_preference = "lighter"
+    return people, [AgeClass("U9", [2018, 2019]), AgeClass("U11", [2016, 2018])]
 
 
 def score(groups, people):
@@ -63,6 +73,24 @@ def exhaustive_score(people, classes):
 
 
 class PoolPlanningTests(unittest.TestCase):
+    def test_wish_variant_can_use_only_one_extra_pool_across_components(self):
+        people, classes = wish_case(2)
+        standard, alternative = plan_pool_options(people, classes)
+        self.assertEqual(standard, plan_pools(people, classes)[0])
+        self.assertEqual((len(standard), len(alternative)), (4, 5))
+        self.assertTrue(all(len(pool.members) > 1 for pool in alternative))
+        by_id = {p.id: p for p in people}
+        self.assertEqual(len(weight_match_ids(standard, by_id)), 0)
+        self.assertEqual(len(weight_match_ids(alternative, by_id)), 2)
+        self.assertEqual(plan_pool_options(list(reversed(people)), list(reversed(classes))), (standard, alternative))
+
+    def test_wish_variant_without_improvement_is_omitted(self):
+        people = children([20000, 22000])
+        people[0].assignment_preference = "lighter"
+        standard, alternative = plan_pool_options(people, [AgeClass("U11", [2016])])
+        self.assertEqual(len(standard), 1)
+        self.assertIsNone(alternative)
+
     def test_sizes_and_partner_priority(self):
         for n, expected in [(6, [3, 3]), (7, [3, 4]), (8, [4, 4]), (10, [5, 5]), (11, [3, 4, 4])]:
             with self.subTest(n=n):
@@ -319,6 +347,54 @@ class PlanningUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_wish_preview_can_be_cancelled_or_applied_and_updates_indicators(self):
+        root = Path(__file__).resolve().parents[1] / "tmp" / "tests"
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            people, classes = wish_case()
+            state = Tournament(people, [], age_classes=classes)
+            state.recreate_regular_pools()
+            Store(Path(folder)).save(state)
+            window = demo_window(Path(folder))
+            try:
+                before = Store(Path(folder)).load()
+                seen = []
+
+                def row_text(pid):
+                    return next(items.item(index).text() for pool in window.state.pools if pid in pool.members
+                                for items in [window.lists[pool.id]]
+                                for index in range(items.count())
+                                if items.item(index).text().startswith(f"Kind {pid}"))
+
+                def choose_preview(accept):
+                    dialog = self.app.activeModalWidget()
+                    buttons = {button.text(): button for button in dialog.findChildren(QPushButton)}
+                    panel = dialog.findChild(QPlainTextEdit)
+                    seen.append(panel.toPlainText() if panel else "")
+                    buttons["Wunschvariante übernehmen" if accept else "Abbrechen"].click()
+
+                def open_preview(accept):
+                    dialog = self.app.activeModalWidget()
+                    button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Wunschvariante prüfen")
+                    QTimer.singleShot(0, lambda: choose_preview(accept))
+                    button.click()
+
+                self.assertIn("−", row_text("5"))
+                self.assertIn("+", row_text("4"))
+                self.assertIn("Wunsch offen", row_text("5"))
+                QTimer.singleShot(0, lambda: open_preview(False))
+                self.assertFalse(window.recreate_regular_pools())
+                self.assertEqual(Store(Path(folder)).load(), before)
+                self.assertIn("Geänderte Gruppen in der Wunschvariante", seen[-1])
+                QTimer.singleShot(0, lambda: open_preview(True))
+                self.assertTrue(window.recreate_regular_pools())
+                self.assertEqual(len(window.state.pools), 3)
+                self.assertNotIn("Wunsch offen", row_text("5"))
+                self.assertNotIn("Wunsch offen", row_text("4"))
+                self.assertEqual(Store(Path(folder)).load(), window.state)
+            finally:
+                window.close()
 
     def test_assignment_preference_edit_cancel_restart_and_paper_stand(self):
         root = Path(__file__).resolve().parents[1] / "tmp" / "tests"

@@ -5,7 +5,7 @@ from itertools import combinations_with_replacement
 
 from ortools.sat.python import cp_model
 
-from .domain import AgeClass, Participant, RuleError
+from .domain import AgeClass, Participant, RuleError, opponent_direction
 
 
 @dataclass(frozen=True)
@@ -18,12 +18,16 @@ def plan_pools(people: list[Participant], classes: list[AgeClass], *,
                time_limit: float = 15, event_year: int | None = None) -> tuple[list[PlannedPool], list[str]]:
     """Optimiere lexikografisch und übernimm ausschließlich nachgewiesene Optima."""
     classes = sorted(classes, key=lambda c: (c.name.casefold(), c.name))
+    components, missing = planning_components(people, classes)
+    return [pool for component in components
+            for pool in plan_component(component, classes, time_limit, event_year)], missing
+
+
+def planning_components(people, classes):
     ordered = sorted(people, key=lambda p: (p.weight_grams, p.id))
     missing = [p.id for p in ordered if not any(p.birth_year in c.years for c in classes)]
     missing_set = set(missing)
     people = [p for p in ordered if p.id not in missing_set]
-    if not people:
-        return [], missing
     # Unabhängige Partnergruppen getrennt an denselben Solver übergeben.
     neighbours = [{j for j, q in enumerate(people)
                    if max(p.weight_grams, q.weight_grams) * 10 <= min(p.weight_grams, q.weight_grams) * 11
@@ -37,19 +41,70 @@ def plan_pools(people: list[Participant], classes: list[AgeClass], *,
             component.update(pending)
             pending = set.union(*(neighbours[i] for i in pending)) - component
         remaining.difference_update(component)
-        components.append(sorted(component))
-    if len(components) > 1:
-        result = []
-        for component in components:
-            groups, _ = plan_pools([people[i] for i in component], classes,
-                                   time_limit=time_limit, event_year=event_year)
-            result.extend(groups)
-        return result, missing
+        components.append([people[i] for i in sorted(component)])
+    return components, missing
+
+
+def plan_pool_options(people: list[Participant], classes: list[AgeClass], *,
+                      time_limit: float = 15, event_year: int | None = None
+                      ) -> tuple[list[PlannedPool], list[PlannedPool] | None]:
+    """Plane mit derselben Einzelpoolzahl und höchstens einem zusätzlichen Pool insgesamt."""
+    classes = sorted(classes, key=lambda c: (c.name.casefold(), c.name))
+    components, _ = planning_components(people, classes)
+    standard, compact = [], []
+    compact_gain = best_extra_gain = 0
+    best_extra = None
+    for component in components:
+        base = plan_component(component, classes, time_limit, event_year)
+        standard.extend(base)
+        by_id = {p.id: p for p in component}
+        base_matches = len(weight_match_ids(base, by_id))
+        wishes = sum(p.assignment_preference != "balanced" for p in component)
+        if base_matches == wishes:
+            compact.append(base)
+            continue
+        singles = sum(len(pool.members) == 1 for pool in base)
+        paired = len(component) - singles
+        # Bei ausschließlich Zweier- oder Fünferpools sind die Größen bei
+        # gleicher Poolzahl fest und der Standard hat die Wünsche schon geprüft.
+        at_same_count = base
+        if 2 * (len(base) - singles) < paired < 5 * (len(base) - singles):
+            at_same_count = plan_component(component, classes, time_limit, event_year, (singles, len(base)))
+        same_matches = len(weight_match_ids(at_same_count, by_id))
+        compact.append(at_same_count if same_matches > base_matches else base)
+        compact_gain += same_matches - base_matches
+        if same_matches == wishes or len(base) == singles + paired // 2:
+            continue
+        with_extra = plan_component(component, classes, time_limit, event_year, (singles, len(base) + 1))
+        extra_gain = len(weight_match_ids(with_extra, by_id)) - same_matches
+        # Nur ein Teilproblem darf den zusätzlichen Pool verbrauchen.
+        if extra_gain > best_extra_gain:
+            best_extra_gain = extra_gain
+            best_extra = len(compact) - 1, with_extra
+    if best_extra:
+        index, replacement = best_extra
+        compact[index] = replacement
+    alternative = [pool for groups in compact for pool in groups] if compact_gain + best_extra_gain else None
+    return standard, alternative
+
+
+def weight_match_ids(groups, by_id):
+    matches = set()
+    for group in groups:
+        people = [by_id[pid] for pid in group.members]
+        total = sum(p.weight_grams for p in people)
+        matches.update(p.id for p in people if p.assignment_preference != "balanced"
+                       and p.assignment_preference == opponent_direction(total, p.weight_grams, len(people)))
+    return matches
+
+
+def plan_component(people, classes, time_limit, event_year, pool_budget=None):
     common_class = any(all(p.birth_year in c.years for p in people)
                        and (c.mixed or len({p.gender for p in people}) == 1) for c in classes)
     with_preferences = any(p.assignment_preference != "balanced" for p in people)
     class_ages = class_age_limits(classes, event_year) if with_preferences else []
-    if with_preferences and len(people) % 5 == 0 and people[-1].weight_grams * 10 <= people[0].weight_grams * 11:
+    if pool_budget is None and with_preferences and len(people) % 5 == 0 and (
+            people[-1].weight_grams * 10 <= people[0].weight_grams * 11):
         eligible = [k for k, c in enumerate(classes) if any(p.birth_year in c.years for p in people)]
         genders = {p.gender for p in people}
         if (len({p.weight_grams for p in people}) <= 11
@@ -57,7 +112,7 @@ def plan_pools(people: list[Participant], classes: list[AgeClass], *,
                         and (classes[k].mixed or len(genders) == 1) for k in eligible)):
             eligible_classes = [classes[k] for k in eligible]
             eligible_ages = [class_ages[k] for k in eligible]
-            return plan_dense_fives(people, eligible_classes, eligible_ages, time_limit), missing
+            return plan_dense_fives(people, eligible_classes, eligible_ages, time_limit)
     model = cp_model.CpModel()
     assignments = {}
     singles, active, squares, spans = [], [], [], []
@@ -115,8 +170,17 @@ def plan_pools(people: list[Participant], classes: list[AgeClass], *,
             add_class_matches(model, used, choices, possible_classes, class_ages, requests, class_matches)
     for j in range(len(people)):
         model.add_exactly_one(member for (i, child), member in assignments.items() if child == j)
-    objectives = [sum(singles), sum(active), sum(squares)]
-    objectives.extend(-sum(matches) for matches in (weight_matches, class_matches) if matches)
+    if pool_budget is None:
+        objectives = [sum(singles), sum(active), sum(squares)]
+        if weight_matches:
+            objectives.append(-sum(weight_matches))
+    else:
+        single_count, pool_limit = pool_budget
+        model.add(sum(singles) == single_count)
+        model.add(sum(active) <= pool_limit)
+        objectives = [-sum(weight_matches), sum(active), sum(squares)]
+    if class_matches:
+        objectives.append(-sum(class_matches))
     solver = optimize(model, objectives, sum(spans), time_limit)
     result = []
     for i, used in enumerate(active):
@@ -128,7 +192,7 @@ def plan_pools(people: list[Participant], classes: list[AgeClass], *,
                         and (c.mixed or len(genders) == 1)]
             selected = preferred_class(eligible, class_ages, members) if with_preferences else eligible[0]
             result.append(PlannedPool(tuple(p.id for p in members), classes[selected].name))
-    return result, missing
+    return result
 
 
 def class_age_limits(classes, event_year):
@@ -187,11 +251,6 @@ def add_class_matches(model, used, choices, possible_classes, class_ages, reques
                 model.add_bool_and([choice, member, *(var.Not() for var in preferred)]).only_enforce_if(match)
                 model.add_bool_or(alternatives).only_enforce_if(match)
                 matches.append(match)
-
-
-def opponent_direction(total, weight, size):
-    difference = total - weight * size
-    return "lighter" if difference < 0 else "heavier" if difference > 0 else "balanced"
 
 
 def plan_dense_fives(people, classes, class_ages, time_limit):

@@ -23,6 +23,16 @@ ASSIGNMENT_PREFERENCES = {
 }
 
 
+def opponent_direction(total: int, weight: int, size: int) -> str:
+    """Vergleiche das eigene Gewicht mit dem Durchschnitt aller Gegner."""
+    difference = total - weight * size
+    return "lighter" if difference < 0 else "heavier" if difference > 0 else "balanced"
+
+
+def minimum_scheduled_fights(size: int) -> int:
+    return 2 if size == 2 else len(FIGHT_ORDER.get(size, ()))
+
+
 @dataclass
 class Participant:
     id: str
@@ -595,17 +605,27 @@ class Tournament:
         target.members = members
         return target.id
 
-    def recreate_regular_pools(self) -> None:
-        from .pool_planning import plan_pools
-
+    def _regular_pool_planning_inputs(self):
         if not self.age_classes:
             raise RuleError("Bitte zuerst Altersklassen konfigurieren.")
         self.validate()
         protected = [p for p in self.pools if p.started or p.is_friendship]
         fixed = {pid for pool in protected if not pool.is_friendship for pid in pool.members}
         event_year = date.fromisoformat(self.event_date).year if self.event_date else None
-        planned, _ = plan_pools([p for p in self.participants if p.id not in fixed], self.age_classes,
-                                event_year=event_year)
+        return protected, [p for p in self.participants if p.id not in fixed], event_year
+
+    def preview_regular_pool_plans(self):
+        from .pool_planning import plan_pool_options
+
+        _, people, event_year = self._regular_pool_planning_inputs()
+        return plan_pool_options(people, self.age_classes, event_year=event_year)
+
+    def recreate_regular_pools(self, planned=None) -> None:
+        from .pool_planning import plan_pools
+
+        protected, people, event_year = self._regular_pool_planning_inputs()
+        if planned is None:
+            planned, _ = plan_pools(people, self.age_classes, event_year=event_year)
         # Erst nach vollständiger Berechnung bestehende Pools ersetzen.
         candidate = replace(self, pools=protected.copy())
         for entry in planned:

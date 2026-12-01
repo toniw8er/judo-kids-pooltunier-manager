@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from stadtmeisterschaft.domain import ASSIGNMENT_PREFERENCES, RuleError, Tournament
+from stadtmeisterschaft.domain import ASSIGNMENT_PREFERENCES, RuleError, Tournament, opponent_direction
 from stadtmeisterschaft.application import TournamentSession
 from stadtmeisterschaft.output import configure_page, paint_document, write_pdf
 from stadtmeisterschaft.sheets import write_ods
@@ -23,6 +23,7 @@ from stadtmeisterschaft.ui.import_merge import ImportMerge
 from stadtmeisterschaft.ui.search_sidebar import SearchSidebar
 from stadtmeisterschaft.ui.compact_participants import CompactParticipantDelegate, FIELDS_ROLE, ParticipantColumns
 from stadtmeisterschaft.ui.pool_page import PoolPage
+from stadtmeisterschaft.ui.pool_plan_preview import PoolPlanPreview
 from stadtmeisterschaft.ui.tournament_config import TournamentConfig
 from stadtmeisterschaft.ui.window_layout import add_window_actions, resize_to_screen
 from stadtmeisterschaft.ui.planning_details import (FriendshipLinks, PlanningWarnings, class_text,
@@ -699,15 +700,30 @@ class Window(QMainWindow):
                 self.unassigned_count = len(ids)
                 self.headers[pool_id].setChecked(self.unassigned_expanded)
                 self.toggle_unassigned(self.unassigned_expanded)
+            regular_pool = pool is not None and not pool.is_friendship
+            total_weight = sum(self.state.participant(pid).weight_grams for pid in ids) if regular_pool else 0
             for pid in ids:
                 p = self.state.participant(pid)
                 name = f"{places[pid]}. {p.name}" if pid in places else p.name
+                symbol = {"lighter": "−", "heavier": "+"}.get(p.assignment_preference)
+                if symbol:
+                    name += "\N{NO-BREAK SPACE}" + symbol
                 weight = f"{p.weight_grams / 1000:.1f}".replace(".", ",")
                 gender = "W" if p.gender == "F" else p.gender
                 warnings = self.state.pool_member_warnings(pool_id, pid) if pool_id else []
                 member_class = class_text(self.state, pid, pool)
-                note = ("Hinweis: " + warning_summary(warnings, compact=True)) if warnings else (
+                planning_note = ("Hinweis: " + warning_summary(warnings, compact=True)) if warnings else (
                     self.state.participant_planning_note(pid) if not pool_id else "")
+                wish_note = ""
+                wish_open = False
+                if regular_pool and symbol:
+                    direction = opponent_direction(total_weight, p.weight_grams, len(ids))
+                    wish_open = direction != p.assignment_preference
+                    wish_note = "Wunsch offen" if wish_open else "Wunsch erfüllt"
+                    if len(ids) > 1:
+                        average = (total_weight - p.weight_grams) / (len(ids) - 1) / 1000
+                        wish_note += " · Gegner Ø " + f"{average:.2f} kg".replace(".", ",")
+                note = " · ".join(filter(None, ("Wunsch offen" if wish_open else "", planning_note)))
                 status_note = "\n" + p.status_label if p.withdrawn or p.disqualified else ""
                 item = QListWidgetItem(f"{name}{status_note}\n{weight} kg · {member_class} · Jg. {p.birth_year} · {gender}" + ("\n" + note if note else ""))
                 item.setData(FIELDS_ROLE, ((name, weight, member_class, str(p.birth_year), gender),
@@ -715,10 +731,10 @@ class Window(QMainWindow):
                 item.setIcon(bookmark_icon(p.bookmark is not None))
                 item.setData(Qt.ItemDataRole.UserRole, p.id)
                 preference = ASSIGNMENT_PREFERENCES[p.assignment_preference]
-                item.setToolTip("\n".join([participant_planning_text(self.state, pid, pool), p.club,
-                                            "Zuordnungswunsch: " + preference, *warnings]))
+                item.setToolTip("\n".join(filter(None, (participant_planning_text(self.state, pid, pool), p.club,
+                                            "Zuordnungswunsch: " + preference, wish_note, *warnings))))
                 item.setBackground(QColor("#edf4f8"))
-                if warnings:
+                if warnings or wish_open:
                     item.setForeground(QColor("#7a4000"))
                 if p.disqualified:
                     item.setForeground(QColor("#666666"))
@@ -865,7 +881,7 @@ class Window(QMainWindow):
         keys = list(ASSIGNMENT_PREFERENCES)
         dialog = QInputDialog(self)
         dialog.setWindowTitle("Zuordnungswunsch")
-        dialog.setLabelText(f"{person.name}\nDie Auswahl gilt für die nächste automatische Einteilung.")
+        dialog.setLabelText(f"{person.name}\nDie Vorschau zur nächsten Einteilung kann offene Wünsche stärker berücksichtigen.")
         dialog.setComboBoxItems(list(ASSIGNMENT_PREFERENCES.values()))
         dialog.setTextValue(ASSIGNMENT_PREFERENCES[person.assignment_preference])
         dialog.setOkButtonText("Speichern")
@@ -947,12 +963,41 @@ class Window(QMainWindow):
         question.button(QMessageBox.StandardButton.Yes).setText("Neu einteilen")
         question.button(QMessageBox.StandardButton.No).setText("Abbrechen")
         question.setDefaultButton(QMessageBox.StandardButton.No)
-        if question.exec() != QMessageBox.StandardButton.Yes:
+        preview_button = None
+        if any(p.assignment_preference != "balanced" for p in self.state.participants):
+            preview_button = question.addButton("Wunschvariante prüfen", QMessageBox.ButtonRole.ActionRole)
+        answer = question.exec()
+        if preview_button is not None and question.clickedButton() is preview_button:
+            return self.preview_wish_plan()
+        if answer != QMessageBox.StandardButton.Yes:
             return False
+        return self.apply_regular_pool_plan()
+
+    def preview_wish_plan(self):
+        planning_state = self.state
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self.recreate_button.setEnabled(False)
         try:
-            success = self.change(lambda state: state.recreate_regular_pools(), "Reguläre Pools neu erstellt.")
+            standard, alternative = planning_state.preview_regular_pool_plans()
+        except RuleError as exc:
+            self.notify(f"Wunschvariante nicht berechnet: {exc}", True)
+            return False
+        finally:
+            self.recreate_button.setEnabled(True)
+            QApplication.restoreOverrideCursor()
+        preview = PoolPlanPreview(self, planning_state.participants, standard, alternative)
+        if not preview.exec():
+            return False
+        if self.state is not planning_state:
+            self.notify("Der Turnierstand wurde geändert. Bitte die Vorschau erneut öffnen.", True)
+            return False
+        return self.apply_regular_pool_plan(preview.selected_plan)
+
+    def apply_regular_pool_plan(self, planned=None):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.recreate_button.setEnabled(False)
+        try:
+            success = self.change(lambda state: state.recreate_regular_pools(planned), "Reguläre Pools neu erstellt.")
             if success:
                 regular = [p for p in self.state.pools if not p.is_friendship]
                 assigned = {pid for pool in regular for pid in pool.members}
