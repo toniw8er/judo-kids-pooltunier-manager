@@ -420,7 +420,7 @@ class PoolPage(QDialog):
                 label.setToolTip("Lesezeichen: " + person.bookmark + "\n" + label.toolTip())
             label.setStyleSheet("color: #985000;" if notes else "")
             if person.disqualified:
-                label.setStyleSheet("color: #666666; background: #e4e4e4; padding: 4px;")
+                label.setStyleSheet("color: #666666; background: #e4e4e4;")
 
     def _refresh_note(self):
         state = self.main_window.state
