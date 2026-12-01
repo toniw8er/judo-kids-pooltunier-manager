@@ -89,7 +89,7 @@ class AppLifecycleTests(unittest.TestCase):
         self.assertFalse(state.is_demo)  # Alte Daten werden nicht anhand ihrer Namen umklassifiziert.
         store.save(state)
         self.assertFalse((self.folder / "wettkampf.sqlite3").exists())
-        self.assertEqual(Store(self.folder).load().to_dict()["schema_version"], 7)
+        self.assertEqual(Store(self.folder).load().to_dict()["schema_version"], 8)
 
     def test_v6_scoring_upgrade_preserves_past_results_and_is_repeatable_after_failed_save(self):
         state = demo(10)
@@ -135,7 +135,7 @@ class AppLifecycleTests(unittest.TestCase):
         self.assertEqual(Store(self.folder).load(), loaded)
         with store.connect() as con:
             saved = json.loads(con.execute("SELECT payload FROM current_state").fetchone()[0])
-        self.assertEqual(saved["schema_version"], 7)
+        self.assertEqual(saved["schema_version"], 8)
         session.change(lambda candidate: None)
         self.assertEqual(Store(self.folder).load(), loaded)
 

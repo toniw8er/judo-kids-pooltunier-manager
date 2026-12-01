@@ -16,6 +16,13 @@ class RuleError(ValueError):
     """Eine Eingabe oder Aktion ist fachlich nicht zulässig."""
 
 
+ASSIGNMENT_PREFERENCES = {
+    "balanced": "Ausgewogen",
+    "lighter": "Eher leichtere Gegner",
+    "heavier": "Eher schwerere Gegner",
+}
+
+
 @dataclass
 class Participant:
     id: str
@@ -28,6 +35,7 @@ class Participant:
     withdrawn: bool = False
     disqualified: bool = False
     bookmark: str | None = None
+    assignment_preference: str = "balanced"
 
     @property
     def name(self) -> str:
@@ -250,12 +258,12 @@ class Tournament:
     is_demo: bool = False
 
     def to_dict(self) -> dict:
-        return {"schema_version": 7, **asdict(self)}
+        return {"schema_version": 8, **asdict(self)}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Tournament":
         version = data.get("schema_version", 0)
-        if type(version) is not int or version not in (0, 1, 2, 3, 4, 5, 6, 7):
+        if type(version) is not int or version not in range(9):
             raise RuleError("Dieser Wettkampfstand benötigt eine andere Programmversion.")
         pools = []
         for entry in data["pools"]:
@@ -299,6 +307,8 @@ class Tournament:
                 values.update(withdrawn=False, disqualified=False)
             if version < 6:
                 values["bookmark"] = None
+            if version < 8:
+                values["assignment_preference"] = "balanced"
             participants.append(Participant(**values))
         state = cls(participants,
                     pools,
@@ -331,6 +341,9 @@ class Tournament:
         ids = [p.id for p in self.participants]
         if any(type(p.withdrawn) is not bool or type(p.disqualified) is not bool for p in self.participants):
             raise RuleError("Ungültiger Teilnehmerstatus.")
+        if any(not isinstance(p.assignment_preference, str) or p.assignment_preference not in ASSIGNMENT_PREFERENCES
+               for p in self.participants):
+            raise RuleError("Ungültiger Zuordnungswunsch.")
         if len(ids) != len(set(ids)):
             raise RuleError("Doppelte Teilnehmer-ID im gespeicherten Stand.")
         pool_ids = [p.id for p in self.pools]
@@ -590,7 +603,9 @@ class Tournament:
         self.validate()
         protected = [p for p in self.pools if p.started or p.is_friendship]
         fixed = {pid for pool in protected if not pool.is_friendship for pid in pool.members}
-        planned, _ = plan_pools([p for p in self.participants if p.id not in fixed], self.age_classes)
+        event_year = date.fromisoformat(self.event_date).year if self.event_date else None
+        planned, _ = plan_pools([p for p in self.participants if p.id not in fixed], self.age_classes,
+                                event_year=event_year)
         # Erst nach vollständiger Berechnung bestehende Pools ersetzen.
         candidate = replace(self, pools=protected.copy())
         for entry in planned:
@@ -917,7 +932,8 @@ class Tournament:
             people.append(Participant(participant_id, person.first_name, person.last_name, person.club,
                                       person.birth_year, person.gender, person.weight_grams,
                                       old.withdrawn if old else False, old.disqualified if old else False,
-                                      old.bookmark if old else None))
+                                      old.bookmark if old else None,
+                                      old.assignment_preference if old else "balanced"))
         if frozen - seen:
             person = known[sorted(frozen - seen)[0]]
             raise RuleError(f"{person.name}: Löschen nach Start eines regulären oder Freundschaftspools ist gesperrt.")

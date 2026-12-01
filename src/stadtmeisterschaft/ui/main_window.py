@@ -8,12 +8,12 @@ from PySide6.QtGui import QColor, QCursor, QDrag, QPalette
 from PySide6.QtPrintSupport import QPrinter, QPrintPreviewDialog
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog,
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSplitter,
     QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from stadtmeisterschaft.domain import RuleError, Tournament
+from stadtmeisterschaft.domain import ASSIGNMENT_PREFERENCES, RuleError, Tournament
 from stadtmeisterschaft.application import TournamentSession
 from stadtmeisterschaft.output import configure_page, paint_document, write_pdf
 from stadtmeisterschaft.sheets import write_ods
@@ -327,6 +327,9 @@ class Window(QMainWindow):
         status_actions = QHBoxLayout(self.status_actions_widget)
         status_actions.setContentsMargins(0, 0, 0, 0)
         status_actions.addWidget(QLabel("Ausgewähltes Kind:"))
+        preference_button = QPushButton("Zuordnungswunsch ändern")
+        preference_button.clicked.connect(self.edit_selected_assignment_preference)
+        status_actions.addWidget(preference_button)
         for label, status in [("Rückzug festlegen", "withdrawn"), ("Disqualifizieren", "disqualified")]:
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, current=status: self.set_selected_status(current))
@@ -711,7 +714,9 @@ class Window(QMainWindow):
                                           " · ".join(part for part in (status_note.strip(), note) if part)))
                 item.setIcon(bookmark_icon(p.bookmark is not None))
                 item.setData(Qt.ItemDataRole.UserRole, p.id)
-                item.setToolTip("\n".join([participant_planning_text(self.state, pid, pool), p.club, *warnings]))
+                preference = ASSIGNMENT_PREFERENCES[p.assignment_preference]
+                item.setToolTip("\n".join([participant_planning_text(self.state, pid, pool), p.club,
+                                            "Zuordnungswunsch: " + preference, *warnings]))
                 item.setBackground(QColor("#edf4f8"))
                 if warnings:
                     item.setForeground(QColor("#7a4000"))
@@ -850,6 +855,31 @@ class Window(QMainWindow):
         question.button(QMessageBox.StandardButton.No).setText("Abbrechen")
         question.setDefaultButton(QMessageBox.StandardButton.No)
         return question.exec() == QMessageBox.StandardButton.Yes
+
+    def edit_selected_assignment_preference(self):
+        selected = next((items.selectedItems()[0] for items in self.lists.values() if items.selectedItems()), None)
+        if selected is None:
+            return False
+        pid = selected.data(Qt.ItemDataRole.UserRole)
+        person = self.state.participant(pid)
+        keys = list(ASSIGNMENT_PREFERENCES)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Zuordnungswunsch")
+        dialog.setLabelText(f"{person.name}\nDie Auswahl gilt für die nächste automatische Einteilung.")
+        dialog.setComboBoxItems(list(ASSIGNMENT_PREFERENCES.values()))
+        dialog.setTextValue(ASSIGNMENT_PREFERENCES[person.assignment_preference])
+        dialog.setOkButtonText("Speichern")
+        dialog.setCancelButtonText("Abbrechen")
+        if not dialog.exec():
+            return False
+        preference = next(key for key in keys if ASSIGNMENT_PREFERENCES[key] == dialog.textValue())
+        if preference == person.assignment_preference:
+            return True
+
+        def save_preference(state):
+            state.participant(pid).assignment_preference = preference
+
+        return self.change(save_preference, "Zuordnungswunsch gespeichert.")
 
     def set_selected_status(self, status):
         selected = [item for items in self.lists.values() for item in items.selectedItems()]

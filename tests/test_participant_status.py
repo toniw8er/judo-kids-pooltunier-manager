@@ -343,7 +343,10 @@ class ParticipantStatusUiTests(unittest.TestCase):
         self.assertFalse(self.window.state.participant("0").disqualified)
         with patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes):
             self.assertTrue(self.window.set_selected_status("disqualified"))
-        self.assertIn("Disqualifiziert", self.window.lists["Pool 01"].item(0).text())
+        items = self.window.lists["Pool 01"]
+        row = next(items.item(i) for i in range(items.count())
+                   if items.item(i).data(Qt.ItemDataRole.UserRole) == "0")
+        self.assertIn("Disqualifiziert", row.text())
         page = PoolPage(self.window, "Pool 01")
         self.addCleanup(page.close)
         self.assertFalse(page.editors[0][0].isEnabled())

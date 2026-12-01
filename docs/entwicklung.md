@@ -55,11 +55,19 @@ Der Entwicklungsstart speichert nach `.dev-data/`. Je Kombination aus Kinderzahl
 
 ## Datenhaltung und ältere Stände
 
-`Tournament.create_pool` vergibt die kleinste freie Kennung ab `Pool 01`, gemeinsam für reguläre und Freundschaftspools. Bestehende Kennungen bleiben unverändert. Das alte Feld `next_pool_number` bleibt für Dateikompatibilität als Zähler erhalten, steuert die Vergabe aber nicht mehr; auch ältere Stände mit hohem Zähler nutzen sofort freie Nummern. Das Snapshotformat bleibt unverändert.
+`Tournament.create_pool` vergibt die kleinste freie Kennung ab `Pool 01`, gemeinsam für reguläre und Freundschaftspools. Bestehende Kennungen bleiben unverändert. Das alte Feld `next_pool_number` bleibt für Dateikompatibilität als Zähler erhalten, steuert die Vergabe aber nicht mehr; auch ältere Stände mit hohem Zähler nutzen sofort freie Nummern. Die Kennungsvergabe benötigt keine Migration.
 
 Neue Arbeitsordner enthalten `wettkampf.sqlite3`. Ist nur `technikversuch.sqlite3` vorhanden, wird diese Datei direkt weiterverwendet. Sind beide vorhanden, lehnt die App den Ordner als mehrdeutig ab. Keine automatische Umbenennung oder Auswahl eines möglicherweise falschen Stands.
 
-Die SQLite-Tabelle `current_state` enthält eine Zeile mit Revision und JSON-Snapshot. Schreibvorgänge sind transaktional; eine veraltete Revision wird abgelehnt. Der Snapshot hat `schema_version: 6` mit endgültigen Teilnehmerstatus, Ergebnisgrund, gespeichertem Wiederöffnungsgrund sowie optionaler Matte und Papierstand je Pool sowie internen Lesezeichen an Teilnehmern und Pools. Version 0/1 wird beim Laden normalisiert: Startklasse leer lassen, keine Klasse aus Jahrgängen erraten, alte einzelne Testergebnisse übernehmen. Version 0/1/2 erhält ausdrücklich keinen abgeleiteten Abschlussstatus; vollständige ältere Pools bleiben bis zum bewussten Abschluss offen. Version 0–3 erhält aktive Teilnehmer, ausgetragene Ergebnisse und keinen zusätzlichen Wiederöffnungsgrund; keine Status aus alten Wertungen erraten. Version 0–4 erhält eine leere Matte und Papierstand 1. Version 0–5 erhält keine Lesezeichen. Erst beim nächsten erfolgreichen Speichern Version 6 schreiben. Unbekannte Formatversionen sowie widersprüchliche Statuswertungen werden vor Übernahme abgelehnt. Künftige Formatänderungen brauchen eine ausdrückliche Migration und Prüffälle mit alten Daten.
+Die SQLite-Tabelle `current_state` enthält eine Zeile mit Revision und JSON-Snapshot. Schreibvorgänge sind transaktional; eine veraltete Revision wird abgelehnt. Aktuell gilt `schema_version: 8`. Migrationen beim Laden:
+
+- Version 0 und 1 lassen die tatsächliche Startklasse offen und übernehmen einzelne gespeicherte Testergebnisse.
+- Bis Version 2 bleibt der Abschlussstatus offen. Bis Version 3 werden Teilnehmer als aktiv, Ergebnisse als ausgetragen und Wiederöffnungsgründe als leer geladen.
+- Bis Version 4 erhalten Pools eine leere Matte und Papierstand 1. Bis Version 5 fehlen Lesezeichen.
+- Bis Version 6 gilt das bisherige normale Wertungssystem. Gespeicherte Startklassen werden übernommen und bei bereits gestarteten Pools oder vorhandenen Ergebnissen mit dem Wertungssystem fixiert. Bereits nummerierte Listen mit Besetzung erhalten für den neuen Wertungshinweis eine höhere Papierstandnummer.
+- Bis Version 7 starten alle Teilnehmer mit dem Zuordnungswunsch „Ausgewogen“. Die ODS- und Druckfelder sowie der Papierstand werden dadurch nicht berührt.
+
+Erst beim nächsten erfolgreichen Speichern wird Version 8 geschrieben. Unbekannte Formatversionen sowie widersprüchliche Statuswertungen werden vor Übernahme abgelehnt. Künftige Formatänderungen brauchen eine ausdrückliche Migration und Prüffälle mit alten Daten.
 
 `Pool.missing_required_fights` und `third_fight_optional` bestimmen die Vollständigkeit zentral. Ergebniskorrekturen und Statuswertungen öffnen einen abgeschlossenen Pool wieder, wenn anschließend Pflichtkämpfe fehlen. `started` bleibt gesetzt. `complete_pool` setzt den Abschluss nur für vollständige Pools ab zwei Kindern. Der Hinweis zur Wiederöffnung bleibt bis zum erneuten Abschluss erhalten. `evaluate_pool` verändert den gespeicherten Stand nicht: Summen immer berechnen, Plätze erst bei vollständigen Pflichtkämpfen vergeben. Eine kleine Standardbibliotheksberechnung genügt für maximal fünf Kinder; hierfür ist keine weitere Optimierungsbibliothek nötig. Ergebnisänderungen und ein gewünschter Abschluss werden gemeinsam über `TournamentSession.change` gespeichert.
 
@@ -87,7 +95,7 @@ Einzelnen Nichtantritt über den Ergebnisgrund erfassen, ohne automatisch den
 Teilnehmerstatus zu ändern. Vor endgültigen Statusaktionen bestätigt der Bediener
 den Geltungsbereich und die Unwiderruflichkeit.
 
-Die Einteilung verwendet den CP-SAT-Solver statt einer eigenen Optimierungssuche. Jeder mögliche Pool wird von seinem leichtesten Kind repräsentiert; kompatible Teilprobleme werden getrennt gelöst. Gemeinsame Klassen erlauben eine äquivalente Intervallaufteilung nach Gewicht. Feste Sortierung, ein Solverworker und Seed 0 gewährleisten reproduzierbare Ergebnisse innerhalb derselben Version. Einzelpoolzahl, Poolzahl und Summe quadrierter Größen werden nacheinander exakt optimiert und festgeschrieben. Die Summe relativer Gewichtsspannen wird zuletzt als Fließkommaziel minimiert (mit Faktor 1.000.000 zur numerischen Skalierung). Nach 15 deterministischen Solverzeiteinheiten je Ziel/Teilproblem ohne Optimalitätsnachweis wird der gesamte Vorgang ohne Änderung abgelehnt. Das ist keine Garantie für beliebig große oder stark überlappende Fälle. 10/40/100-Teststände und ein dichter 100er-Fall werden geprüft.
+Die Einteilung verwendet den CP-SAT-Solver statt einer eigenen Optimierungssuche. Jeder mögliche Pool wird von seinem leichtesten Kind repräsentiert; kompatible Teilprobleme werden getrennt gelöst. Ohne Zuordnungswünsche erlauben gemeinsame Klassen eine äquivalente Intervallaufteilung nach Gewicht. Mit Wünschen werden auch überkreuzte Gruppen zugelassen. Bei vollständig kompatiblen Kindern mit identischen zulässigen Klassen, durch fünf teilbarer Anzahl und höchstens elf verschiedenen Gewichten fasst ein exaktes Modell gleichartige Gewichte als Muster zusammen. Bei mehreren Altersstufen berücksichtigt es die Gewichts- und Klassenwünsche gemeinsam über die verfügbaren Plätze je Gewicht, Gegnerrichtung und Altersstufe. Feste Sortierung, ein Solverworker und Seed 0 gewährleisten reproduzierbare Ergebnisse innerhalb derselben Version. Einzelpoolzahl, Poolzahl und Summe quadrierter Größen werden nacheinander exakt optimiert und festgeschrieben. Danach werden erfüllte Gewichtswünsche und erfüllte Klassenwünsche jeweils ganzzahlig maximiert. Die Summe relativer Gewichtsspannen wird zuletzt als Fließkommaziel minimiert (mit Faktor 1.000.000 zur numerischen Skalierung). Nach 15 deterministischen Solverzeiteinheiten je Ziel/Teilproblem ohne Optimalitätsnachweis wird der gesamte Vorgang ohne Änderung abgelehnt. Das ist keine Garantie für beliebig große oder stark überlappende Fälle. 10/40/100-Teststände und dichte 100er-Fälle mit und ohne gemischte Wünsche werden geprüft.
 
 Der Windows-Build sammelt mit `--collect-binaries ortools` die nativen Solverbibliotheken einschließlich ihrer Abhängigkeiten. Die Paketprüfung führt eine automatische Einteilung tatsächlich aus; ein erfolgreicher Python-Test allein prüft die DLL-Bündelung nicht.
 
@@ -136,7 +144,7 @@ einzelne Übernahmeabsicht, keine Historie:
 4. Den Kandidaten und den SHA-256 des neuen Dateiinhalts in einer SQLite-
    Transaktion übernehmen, die Absicht entfernen und erst dann den sichtbaren
    Sitzungsstand ersetzen. `participant_file` hält nur den letzten akzeptierten
-   Dateifingerabdruck; das Snapshotformat ist aktuell Version 6.
+   Dateifingerabdruck; das Snapshotformat ist aktuell Version 8.
 
 Beim Öffnen zuerst offene Übernahmen auflösen: Entspricht die Datei dem neuen
 Inhalt, exakt den vorgemerkten Kandidaten einschließlich bereits vergebener IDs

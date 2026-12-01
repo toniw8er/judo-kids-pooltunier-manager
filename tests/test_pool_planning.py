@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from devtools.demo_data import demo
 from devtools.helpers import demo_window
@@ -99,6 +100,54 @@ class PoolPlanningTests(unittest.TestCase):
         groups, _ = plan_pools(people, [AgeClass("U11", [2016])])
         self.assertEqual(len(groups), 2)
 
+    def test_crossed_pairs_satisfy_wishes_before_minimizing_span(self):
+        people = children([28000, 29000, 30000, 31000])
+        classes = [AgeClass("U11", [2016])]
+        before, _ = plan_pools(people, classes)
+        self.assertEqual([g.members for g in before], [("0", "1"), ("2", "3")])
+        for child, preference in zip(people, ("lighter", "heavier", "lighter", "heavier")):
+            child.assignment_preference = preference
+        groups, _ = plan_pools(people, classes)
+        self.assertEqual([g.members for g in groups], [("0", "2"), ("1", "3")])
+        self.assertEqual(plan_pools(list(reversed(people)), classes)[0], groups)
+
+    def test_conflicting_wishes_and_hard_limits(self):
+        people = children([18000, 20000, 20000, 20100], [2016, 2016, 2016, 2015], ["M", "M", "M", "F"])
+        for child in people:
+            child.assignment_preference = "heavier"
+        groups, _ = plan_pools(people, [AgeClass("U11", [2016]), AgeClass("U13", [2015])])
+        self.assertEqual([g.members for g in groups], [("0",), ("1", "2"), ("3",)])
+
+    def test_wishes_cannot_worsen_pool_sizes(self):
+        people = children([28000, 28500, 29000, 29500, 30000, 30500])
+        for child, preference in zip(people, ("heavier", "lighter", "lighter", "lighter", "heavier", "heavier")):
+            child.assignment_preference = preference
+        groups, _ = plan_pools(people, [AgeClass("U11", [2016])])
+        self.assertEqual([len(g.members) for g in groups], [3, 3])
+
+    def test_class_preference_requires_common_alternatives_and_resolves_conflicts(self):
+        people = children([29000, 29000], [2018, 2018])
+        classes = [AgeClass("U9", [2016, 2018]), AgeClass("U11", [2017, 2018]),
+                   AgeClass("U13", [2015, 2016])]
+        people[0].assignment_preference = "heavier"
+        self.assertEqual(plan_pools(people, classes)[0][0].age_class, "U11")
+        people[0].assignment_preference = "lighter"
+        self.assertEqual(plan_pools(people, classes)[0][0].age_class, "U9")
+        people[1].assignment_preference = "heavier"
+        self.assertEqual(plan_pools(people, classes)[0][0].age_class, "U11")
+        people[1].birth_year = 2017
+        self.assertEqual(plan_pools(people, classes)[0][0].age_class, "U11")
+
+    def test_actual_class_and_scoring_system_use_the_heavier_preference(self):
+        people = children([29000, 29000])
+        people[0].assignment_preference = "heavier"
+        state = Tournament(people, [], age_classes=[AgeClass("U11", [2016, 2017]), AgeClass("U13", [2015, 2016])])
+        state.recreate_regular_pools()
+        pool = state.pools[0]
+        self.assertEqual(pool.age_class, "U13")
+        self.assertEqual(pool.start_classes, {"0": "U13", "1": "U13"})
+        self.assertEqual(state.pool_scoring(pool)[0].system, "normal")
+
     def test_missing_age_class_is_not_assigned_and_singletons_are_marked(self):
         state = Tournament(children([20000, 30000, 40000], [2016, 2016, 2020]), [],
                            age_classes=[AgeClass("U11", [2016])])
@@ -166,9 +215,20 @@ class PoolPlanningTests(unittest.TestCase):
             del pool["age_class"]
         migrated = Tournament.from_dict(payload)
         self.assertTrue(all(not p.age_class for p in migrated.pools))
-        self.assertEqual(migrated.to_dict()["schema_version"], 7)
+        self.assertEqual(migrated.to_dict()["schema_version"], 8)
         with self.assertRaises(RuleError):
-            Tournament.from_dict(payload | {"schema_version": 8})
+            Tournament.from_dict(payload | {"schema_version": 9})
+
+    def test_v7_migration_defaults_to_balanced_without_changing_paper_stand(self):
+        state = demo(10)
+        state.participants[0].assignment_preference = "heavier"
+        payload = state.to_dict()
+        self.assertEqual(Tournament.from_dict(payload), state)
+        for child in payload["participants"]:
+            child.pop("assignment_preference")
+        migrated = Tournament.from_dict(payload | {"schema_version": 7})
+        self.assertTrue(all(child.assignment_preference == "balanced" for child in migrated.participants))
+        self.assertEqual(migrated.pools, state.pools)
 
     def test_deterministic_after_input_reordering(self):
         people = children([20000] * 8, [2017, 2016, 2016, 2015] * 2)
@@ -197,8 +257,12 @@ class PoolPlanningTests(unittest.TestCase):
             state.recreate_regular_pools()
         self.assertEqual(state.to_dict(), before)
         state.age_classes = suggested_classes(2026)
+        state.participants[0].assignment_preference = "heavier"
         before = state.to_dict()
-        with patch("stadtmeisterschaft.pool_planning.plan_pools", side_effect=RuleError("Limit")):
+        def limited_plan(people, classes, *, time_limit=None, **options):
+            return plan_pools(people, classes, time_limit=0, **options)
+
+        with patch("stadtmeisterschaft.pool_planning.plan_pools", side_effect=limited_plan):
             with self.assertRaises(RuleError):
                 state.recreate_regular_pools()
         self.assertEqual(state.to_dict(), before)
@@ -218,11 +282,73 @@ class PoolPlanningTests(unittest.TestCase):
         self.assertEqual(len(groups), 20)
         self.assertTrue(all(len(g.members) == 5 for g in groups))
 
+    def test_dense_hundred_with_mixed_preferences(self):
+        people = children([20000 + (i % 10) * 100 for i in range(100)])
+        for i, child in enumerate(people):
+            child.assignment_preference = ("balanced", "lighter", "heavier")[i % 3]
+        groups, missing = plan_pools(people, [AgeClass("U11", [2016]), AgeClass("U13", [2016])])
+        self.assertEqual(missing, [])
+        self.assertEqual(len(groups), 20)
+        self.assertTrue(all(len(g.members) == 5 for g in groups))
+        self.assertCountEqual([pid for g in groups for pid in g.members], [p.id for p in people])
+        fulfilled = 0
+        preferred_class_count = 0
+        for group in groups:
+            members = [people[int(pid)] for pid in group.members]
+            for person in members:
+                others = [p.weight_grams for p in members if person.id != p.id]
+                mean = Fraction(sum(others), len(others))
+                fulfilled += (person.assignment_preference == "lighter" and mean < person.weight_grams
+                              or person.assignment_preference == "heavier" and mean > person.weight_grams)
+                preferred_class_count += (person.assignment_preference == "lighter" and group.age_class == "U11"
+                                          or person.assignment_preference == "heavier" and group.age_class == "U13")
+        # Alle Wünsche außer den unmöglichen Richtungen an den Gewichtsgrenzen.
+        self.assertEqual(fulfilled, 60)
+        self.assertEqual(preferred_class_count, 66)
+
+    def test_many_distinct_weights_skip_dense_pattern_enumeration(self):
+        people = children([100000 + i * 100 for i in range(100)])
+        people[0].assignment_preference = "heavier"
+        with patch("stadtmeisterschaft.pool_planning.combinations_with_replacement",
+                   side_effect=AssertionError("too many patterns")):
+            with self.assertRaises(RuleError):
+                plan_pools(people, [AgeClass("U11", [2016])], time_limit=0)
+
 
 class PlanningUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_assignment_preference_edit_cancel_restart_and_paper_stand(self):
+        root = Path(__file__).resolve().parents[1] / "tmp" / "tests"
+        root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            window = demo_window(Path(folder), 10)
+            try:
+                items = window.lists["Pool 01"]
+                pid = window.state.pool("Pool 01").members[0]
+                paper_content = window.state.pool_print_content("Pool 01")
+                revision = window.state.pool("Pool 01").print_revision
+                button = next(b for b in window.findChildren(QPushButton) if b.text() == "Zuordnungswunsch ändern")
+                items.setCurrentRow(0)
+                def choose_preference(label, accept):
+                    dialog = self.app.activeModalWidget()
+                    dialog.setTextValue(label)
+                    (dialog.accept if accept else dialog.reject)()
+
+                QTimer.singleShot(0, lambda: choose_preference("Eher schwerere Gegner", False))
+                button.click()
+                self.assertEqual(window.state.participant(pid).assignment_preference, "balanced")
+                QTimer.singleShot(0, lambda: choose_preference("Eher leichtere Gegner", True))
+                button.click()
+                self.assertEqual(window.state.participant(pid).assignment_preference, "lighter")
+                self.assertIn("Eher leichtere Gegner", items.item(0).toolTip())
+                self.assertEqual(window.state.pool_print_content("Pool 01"), paper_content)
+                self.assertEqual(window.state.pool("Pool 01").print_revision, revision)
+                self.assertEqual(Store(Path(folder)).load().participant(pid).assignment_preference, "lighter")
+            finally:
+                window.close()
 
     def test_cancel_failure_success_and_restart(self):
         root = Path(__file__).resolve().parents[1] / "tmp" / "tests"

@@ -10,7 +10,7 @@ from odf.text import P
 from openpyxl import Workbook
 from PySide6.QtCore import QDate, QEvent, QPoint, QTimer
 from PySide6.QtGui import QFontDatabase, QHelpEvent
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QPushButton
 from PySide6.QtPrintSupport import QPrinter
 
 from stadtmeisterschaft.domain import AgeClass, FightResult
@@ -210,6 +210,25 @@ def pool_status_examples(app, folder, examples):
     window.close()
 
 
+def assignment_preference_examples(app, window, examples):
+    pool = window.state.sorted_pools()[0]
+    items = window.lists[pool.id]
+    window.scroll.ensureWidgetVisible(window.cards[pool.id])
+    items.setCurrentRow(0)
+    app.processEvents()
+    window.grab().save(str(examples / "zuordnungswunsch-uebersicht.png"))
+
+    def capture_dialog():
+        dialog = app.activeModalWidget()
+        if isinstance(dialog, QInputDialog):
+            dialog.grab().save(str(examples / "zuordnungswunsch-dialog.png"))
+            dialog.reject()
+
+    QTimer.singleShot(100, capture_dialog)
+    button = next(b for b in window.findChildren(QPushButton) if b.text() == "Zuordnungswunsch ändern")
+    button.click()
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     font = Path("C:/Windows/Fonts/segoeui.ttf")
@@ -397,6 +416,7 @@ def main():
         varied_window.scroll.verticalScrollBar().setValue(0)
         app.processEvents()
         varied_window.grab().save(str(examples / "automatische-einteilung.png"))
+        assignment_preference_examples(app, varied_window, examples)
         write_pdf(examples / "automatische-poollisten.pdf", varied_window.state, varied_window.state.sorted_pools())
         planned_page = PoolPage(varied_window, next(p.id for p in varied_window.state.pools if len(p.members) > 1))
         planned_page.show()

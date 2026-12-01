@@ -1,6 +1,5 @@
 """Eindeutiger Meldelistenabgleich und bewusste Auswahl geänderter Gewichte."""
-from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .domain import Participant, RuleError, Tournament, signature
 
@@ -61,7 +60,7 @@ def compare_import(state: Tournament, incoming: list[Participant]) -> ImportComp
         if person.id in known_ids and (not matches or matches[0].id != person.id):
             raise RuleError(f"Widersprüchliche Teilnehmer-ID: {person.name}. Gesamter Import abgelehnt.")
         if not matches:
-            new.append(deepcopy(person))
+            new.append(replace(person, assignment_preference="balanced"))
         elif matches[0].weight_grams == person.weight_grams:
             unchanged += 1
         else:

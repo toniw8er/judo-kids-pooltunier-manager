@@ -80,7 +80,7 @@ class BookmarkTests(unittest.TestCase):
                     item.pop('bookmark')
                 state = Tournament.from_dict(payload)
                 self.assertTrue(all(p.bookmark is None for p in state.participants + state.pools))
-                self.assertEqual(state.to_dict()['schema_version'], 7)
+                self.assertEqual(state.to_dict()['schema_version'], 8)
 
     def test_invalid_notes_are_rejected(self):
         for collection in ['participants', 'pools']:

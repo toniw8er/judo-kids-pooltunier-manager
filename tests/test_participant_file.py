@@ -164,6 +164,21 @@ class ParticipantFileTests(unittest.TestCase):
         self.assertEqual(session.check_participants_at_start().to_dict(), result.to_dict())
         self.assertEqual(restarted.revision, before_revision)
 
+    def test_assignment_preference_follows_known_id_after_external_correction(self):
+        self.initialize()
+        pid = self.session.state.participants[0].id
+        self.session.change(lambda state: setattr(state.participant(pid), "assignment_preference", "lighter"))
+        people = self.incoming()
+        self.assertEqual(people[0].assignment_preference, "balanced")
+        people[0].last_name = "Korrigiert"
+        write_ods(self.path, [self.new_person(), *reversed(people)])
+        state = self.session.reload_participants()
+        self.assertEqual(state.participant(pid).last_name, "Korrigiert")
+        self.assertEqual(state.participant(pid).assignment_preference, "lighter")
+        self.assertEqual(state.participants[0].assignment_preference, "balanced")
+        self.assertEqual(self.incoming()[-1].assignment_preference, "balanced")
+        self.assertEqual(Store(self.folder).load(), state)
+
     def test_paper_stand_for_external_name_change_is_recovered_exactly_once(self):
         self.initialize()
         people = self.incoming()

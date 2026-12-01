@@ -74,6 +74,7 @@ class ImportMergeTests(unittest.TestCase):
         return person
 
     def test_equal_participants_skip_in_both_formats_and_repeat_import(self):
+        self.window.change(lambda state: setattr(state.participant(self.pid), 'assignment_preference', 'heavier'), '')
         self.window.change(lambda state: setattr(state.participant(self.pid), 'bookmark', 'Gebühr offen'), '')
         before = deepcopy(self.session.state)
         for suffix in ['.ods', '.xlsx']:
@@ -87,6 +88,7 @@ class ImportMergeTests(unittest.TestCase):
             self.assertEqual(Store(self.folder).load(), before)
 
     def test_new_weight_and_new_children_preserve_identity_assignments_and_notes(self):
+        self.window.change(lambda state: setattr(state.participant(self.pid), 'assignment_preference', 'lighter'), '')
         self.window.change(lambda state: setattr(state.participant(self.pid), 'bookmark', 'Trainer fragen'), '')
         before = deepcopy(self.session.state)
         changed = self.changed()
@@ -97,6 +99,8 @@ class ImportMergeTests(unittest.TestCase):
         self.assertEqual((result.added, result.updated, result.unchanged, result.kept), (1, 1, 1, 0))
         self.assertEqual(state.participant(self.pid).bookmark, 'Trainer fragen')
         self.assertEqual(state.participant(self.pid).weight_grams, changed.weight_grams)
+        self.assertEqual(state.participant(self.pid).assignment_preference, 'lighter')
+        self.assertEqual(state.participants[-1].assignment_preference, 'balanced')
         for old in before.pools:
             self.assertEqual(state.pool(old.id).members, old.members)
             self.assertEqual(state.pool(old.id).results, old.results)
@@ -106,6 +110,7 @@ class ImportMergeTests(unittest.TestCase):
         self.assertFalse(any(state.participants[-1].id in pool.members for pool in state.pools))
         exported = read_participants(self.session.store.participant_path, with_ids=True)
         self.assertEqual(exported[0].weight_grams, changed.weight_grams)
+        self.assertTrue(all(person.assignment_preference == 'balanced' for person in exported))
         self.assertEqual(Store(self.folder).load(), state)
 
     def test_existing_weight_is_default_and_cancel_changes_nothing(self):
