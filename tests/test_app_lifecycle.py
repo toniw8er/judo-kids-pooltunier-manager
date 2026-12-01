@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QApplication
 
 from devtools.demo_data import demo
 from devtools.run import prepare_demo
-from stadtmeisterschaft.domain import RuleError, Tournament
+from stadtmeisterschaft.application import TournamentSession
+from stadtmeisterschaft.domain import AgeClass, FightResult, RuleError, Tournament
 from stadtmeisterschaft.sheets import read_participants
 from stadtmeisterschaft.storage import Store
 from stadtmeisterschaft.ui.main_window import Window
@@ -88,7 +89,55 @@ class AppLifecycleTests(unittest.TestCase):
         self.assertFalse(state.is_demo)  # Alte Daten werden nicht anhand ihrer Namen umklassifiziert.
         store.save(state)
         self.assertFalse((self.folder / "wettkampf.sqlite3").exists())
-        self.assertEqual(Store(self.folder).load().to_dict()["schema_version"], 6)
+        self.assertEqual(Store(self.folder).load().to_dict()["schema_version"], 7)
+
+    def test_v6_scoring_upgrade_preserves_past_results_and_is_repeatable_after_failed_save(self):
+        state = demo(10)
+        state.age_classes = [AgeClass("U8", sorted({p.birth_year for p in state.participants}))]
+        completed = {"1": FightResult("1:0", 10, 7), "2": FightResult("1:0", 5, 5)}
+        state.save_pool("Pool 03", "", completed)
+        state.complete_pool("Pool 03")
+        state.set_participant_status(state.pool("Pool 01").members[0], "withdrawn")
+        legacy = state.to_dict() | {"schema_version": 6}
+        for pool in legacy["pools"]:
+            pool["age_class"] = "U8"
+            pool["print_revision"] = 3
+            for key in ("scoring_choice", "scoring_lock", "start_classes"):
+                pool.pop(key)
+        for age_class in legacy["age_classes"]:
+            age_class.pop("age_limit")
+        store = Store(self.folder)
+        serialized = json.dumps(legacy)
+        with store.connect() as con:
+            con.execute("INSERT INTO current_state VALUES (1, 41, ?)", (serialized,))
+            con.execute("CREATE TRIGGER reject_update BEFORE UPDATE ON current_state "
+                        "BEGIN SELECT RAISE(ABORT, 'voll'); END")
+        loaded = store.load()
+        self.assertEqual(Store(self.folder).load(), loaded)
+        self.assertEqual([pool.print_revision for pool in loaded.pools], [4, 4, 4])
+        self.assertEqual(loaded.pool("Pool 03").results, completed)
+        self.assertTrue(loaded.pool("Pool 03").completed)
+        for pool in loaded.pools:
+            old = state.pool(pool.id)
+            self.assertEqual(pool.results, old.results)
+            self.assertEqual(pool.completed, old.completed)
+            self.assertEqual(pool.scoring_choice, "normal")
+            if pool.started:
+                self.assertEqual(pool.scoring_lock.system, "normal")
+        session = TournamentSession(store, loaded)
+        with self.assertRaises(sqlite3.IntegrityError):
+            session.change(lambda candidate: candidate.configure_pool_scoring("Pool 02", "eight", {}))
+        self.assertIs(session.state, loaded)
+        with store.connect() as con:
+            self.assertEqual(con.execute("SELECT revision, payload FROM current_state").fetchone(), (41, serialized))
+            con.execute("DROP TRIGGER reject_update")
+        session.change(lambda candidate: None)
+        self.assertEqual(Store(self.folder).load(), loaded)
+        with store.connect() as con:
+            saved = json.loads(con.execute("SELECT payload FROM current_state").fetchone()[0])
+        self.assertEqual(saved["schema_version"], 7)
+        session.change(lambda candidate: None)
+        self.assertEqual(Store(self.folder).load(), loaded)
 
     def test_future_data_format_is_rejected_without_overwriting(self):
         store = Store(self.folder)

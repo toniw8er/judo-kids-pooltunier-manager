@@ -125,6 +125,7 @@ class PoolPlanningTests(unittest.TestCase):
         friend = state.create_pool("friendship")
         state.move(state.participants[0].id, friend)
         state.move(state.participants[3].id, friend)
+        state.configure_pool_scoring(friend, "normal", {})
         state.save_pool(friend, "Gestartete Freunde", {"1": FightResult("0:1", 0, 10)})
         before = deepcopy([state.pool("Pool 01"), state.pool(friend)])
         state.recreate_regular_pools()
@@ -165,9 +166,9 @@ class PoolPlanningTests(unittest.TestCase):
             del pool["age_class"]
         migrated = Tournament.from_dict(payload)
         self.assertTrue(all(not p.age_class for p in migrated.pools))
-        self.assertEqual(migrated.to_dict()["schema_version"], 6)
+        self.assertEqual(migrated.to_dict()["schema_version"], 7)
         with self.assertRaises(RuleError):
-            Tournament.from_dict(payload | {"schema_version": 7})
+            Tournament.from_dict(payload | {"schema_version": 8})
 
     def test_deterministic_after_input_reordering(self):
         people = children([20000] * 8, [2017, 2016, 2016, 2015] * 2)
@@ -245,7 +246,7 @@ class PlanningUiTests(unittest.TestCase):
             self.assertIsNone(QApplication.overrideCursor())
             saved = Store(Path(folder)).load()
             self.assertEqual(saved, window.state)
-            self.assertTrue(any("Startklasse:" in label.text() for label in window.pool_details.values()))
+            self.assertTrue(any("Wertung nach" in label.text() for label in window.pool_details.values()))
             self.assertTrue(any("Keine passende Altersklasse" in window.lists[""].item(i).text()
                                 for i in range(window.lists[""].count())))
             window.close()

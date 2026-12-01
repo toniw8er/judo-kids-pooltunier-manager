@@ -212,6 +212,7 @@ class ParticipantFileTests(unittest.TestCase):
         friend = self.state.create_pool("friendship")
         for p in self.state.participants[:2]:
             self.state.move(p.id, friend)
+        self.state.configure_pool_scoring(friend, "normal", {})
         self.state.save_pool(friend, "", {"1": FightResult("1:0", 10, 0)})
         self.state.save_pool(friend, "", {})
         self.store.save(self.state)

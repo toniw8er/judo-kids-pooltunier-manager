@@ -26,7 +26,7 @@ class FriendshipRankingTests(unittest.TestCase):
         order = [s.participant_id for s in suggestions(state, "Pool 01", [])]
         other = state.pool(state.create_pool("friendship", "Schon geplant"))
         other.members = ["0", "1"]
-        other.started = True
+        state.set_pool_started(other.id, True)
         ranked = suggestions(state, "Pool 01", [])
         self.assertEqual([s.participant_id for s in ranked], order)
         notes = "\n".join(ranked[0].notes)
@@ -76,9 +76,9 @@ class FriendshipRankingTests(unittest.TestCase):
         self.assertNotIn("2", {s.participant_id for s in suggestions(state, "Pool 01", [])})
         state.age_classes[0].years.append(2015)
         self.assertEqual(participant_class(state, "1").name, "U13")
-        state.pool("Pool 02").age_class = ""
+        state.pool("Pool 02").start_classes.pop("1")
         self.assertEqual(participant_class(state, "1").name, "U11")
-        state.pool("Pool 02").age_class = "Entfernt"
+        state.pool("Pool 02").start_classes["1"] = "Entfernt"
         self.assertIsNone(participant_class(state, "1"))
 
     def test_inactive_unknown_class_ties_and_no_distance_cutoff(self):
@@ -94,7 +94,7 @@ class FriendshipRankingTests(unittest.TestCase):
         ranked = suggestions(state, "Pool 01", [], 0)
         self.assertLess([s.participant_id for s in ranked].index("2"), [s.participant_id for s in ranked].index("1"))
         state.participant("0").birth_year = 2022
-        state.pool("Pool 01").age_class = ""
+        state.pool("Pool 01").start_classes.clear()
         with self.assertRaises(RuleError):
             suggestions(state, "Pool 01", [])
 
@@ -124,8 +124,8 @@ def search_state():
     years = [2017, 2015, 2017, 2017, 2015, 2013]
     people = [Participant(str(i), name, "Test", "JC", year, "F" if name == "Mia" else "M", weight)
               for i, (name, weight, year) in enumerate(zip(names, weights, years))]
-    return Tournament(people, [Pool("Pool 01", ["0"], age_class="U11"),
-                              Pool("Pool 02", ["1", "4"], age_class="U13")],
+    return Tournament(people, [Pool("Pool 01", ["0"], age_class="U11", start_classes={"0": "U11"}),
+                              Pool("Pool 02", ["1", "4"], age_class="U13", start_classes={"1": "U13", "4": "U13"})],
                       age_classes=[AgeClass("U11", [2017, 2018], True),
                                    AgeClass("U13", [2015, 2016]), AgeClass("U15", [2013, 2014])],
                       next_pool_number=3)
@@ -245,7 +245,7 @@ class FriendshipUiTests(unittest.TestCase):
             self.assertFalse(page.friendship_button.isHidden())
             self.assertEqual(page.friendship_button.isEnabled(), 1 <= size < 5)
             page.close()
-        self.window.change(lambda s: setattr(s.pool("Pool 01"), "started", True), "Sperre")
+        self.window.change(lambda s: s.set_pool_started("Pool 01", True), "Sperre")
         page = PoolPage(self.window, "Pool 01")
         self.assertFalse(page.friendship_button.isEnabled())
         page.close()

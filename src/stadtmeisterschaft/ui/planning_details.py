@@ -6,7 +6,6 @@ from html import escape
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
-from stadtmeisterschaft.friendship import participant_class
 
 
 def weight_text(grams: int) -> str:
@@ -22,18 +21,20 @@ def weight_comparison(grams: int, reference: int) -> str:
     return f"{weight_text(abs(difference))} {direction} ({sign}{percent:.1f} %)".replace(".", ",")
 
 
-def class_text(state, participant_id: str) -> str:
-    actual = next((p.age_class for p in state.pools if not p.is_friendship
-                   and participant_id in p.members and p.age_class), "")
+def class_text(state, participant_id: str, pool=None) -> str:
+    if pool and pool.scoring_lock and pool.started:
+        return pool.scoring_lock.start_classes.get(participant_id, "Klasse offen")
+    actual = state.stored_start_class(pool, participant_id) if pool else ""
+    actual = actual or state.regular_start_class(participant_id)
     if actual:
         return actual if any(c.name == actual for c in state.age_classes) else actual + " (nicht mehr konfiguriert)"
-    inferred = participant_class(state, participant_id)
-    return inferred.name + " (Jahrgang)" if inferred else "Klasse offen"
+    eligible = state.eligible_start_classes(participant_id)
+    return eligible[0].name + " (Jahrgang)" if len(eligible) == 1 else "Klasse offen"
 
 
-def participant_planning_text(state, participant_id: str) -> str:
+def participant_planning_text(state, participant_id: str, pool=None) -> str:
     person = state.participant(participant_id)
-    values = [person.name, class_text(state, participant_id), f"Jg. {person.birth_year}"]
+    values = [person.name, class_text(state, participant_id, pool), f"Jg. {person.birth_year}"]
     if state.event_date:
         age = date.fromisoformat(state.event_date).year - person.birth_year
         if age >= 0:
@@ -46,16 +47,16 @@ def friendship_pools(state, participant_id: str):
     return [p for p in state.sorted_pools() if p.is_friendship and participant_id in p.members]
 
 
-def describe_age_notes(state, members: list[str], notes: list[str]) -> list[str]:
+def describe_age_notes(state, members: list[str], notes: list[str], pool=None) -> list[str]:
     def is_age_note(note):
         return any(word in note.casefold() for word in ("jahrgang", "jahrgänge", "altersklasse", "startklasse"))
     if not any(is_age_note(note) for note in notes):
         return notes
     result = [note for note in notes if not is_age_note(note)]
-    classes = list(dict.fromkeys(class_text(state, pid) for pid in members))
+    classes = list(dict.fromkeys(class_text(state, pid, pool) for pid in members))
     result.append(("Unterschiedliche Altersklassen: " if len(classes) > 1 else "Altersklasse prüfen: ")
                   + " / ".join(classes))
-    result.extend("Altersangaben: " + participant_planning_text(state, pid) for pid in members)
+    result.extend("Altersangaben: " + participant_planning_text(state, pid, pool) for pid in members)
     return result
 
 
@@ -68,7 +69,7 @@ def pool_planning_notes(state, pool_id: str) -> list[str]:
         notes = [note for note in notes if not note.startswith("Einzelpool:")]
     for pid in pool.members:
         notes.extend(f"{state.participant(pid).name}: {note}" for note in state.pool_member_warnings(pool_id, pid))
-    return describe_age_notes(state, pool.members, notes)
+    return describe_age_notes(state, pool.members, notes, pool)
 
 
 class FriendshipLinks(QWidget):

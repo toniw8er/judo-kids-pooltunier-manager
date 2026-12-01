@@ -28,13 +28,14 @@ def check_package(window, report: Path):
         state.recreate_regular_pools()
         assert len(state.pools) == 1 and state.pools[0].age_class == "U11"
         pool = state.pools[0].id
-        results = {"1": FightResult("1:0", 10, 7), "2": FightResult("1:0", 10, 0)}
+        results = {"1": FightResult("1:0", 8, 2), "2": FightResult("1:0", 6, 2)}
         state.save_pool(pool, "Prüfpool", results)
         state.complete_pool(pool)
-        results["2"] = FightResult("0:1", 0, 10)
+        assert state.pool(pool).scoring_lock.system == "eight"
+        results["2"] = FightResult("0:1", 0, 8)
         state.save_pool(pool, "Prüfpool", results)
         assert state.pool(pool).reopened and not state.pool(pool).completed
-        results["3"] = FightResult("0:0", 5, 5)
+        results["3"] = FightResult("0:0", 4, 4)
         state.save_pool(pool, "Prüfpool", results)
         state.complete_pool(pool)
         assert [r.place for r in evaluate_pool(state.pool(pool))[0]] == [2, 1]

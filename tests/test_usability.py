@@ -92,6 +92,7 @@ class UsabilityTests(unittest.TestCase):
             state.pools = []
             pool = state.pool(state.create_pool())
             pool.members = [person.id for person in state.participants[:5]]
+            state.configure_pool_scoring(pool.id, "normal", {})
             for person in state.participants[:5]:
                 person.last_name += " von Bergmann-Langenfeld"
 

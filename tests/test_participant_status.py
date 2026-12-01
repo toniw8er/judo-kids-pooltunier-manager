@@ -10,7 +10,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from stadtmeisterschaft.application import TournamentSession
-from stadtmeisterschaft.domain import FightResult, Participant, Pool, RuleError, Tournament
+from stadtmeisterschaft.domain import AgeClass, FightResult, Participant, Pool, RuleError, Tournament
 from stadtmeisterschaft.output import draw_pool
 from stadtmeisterschaft.sheets import read_participants, write_ods
 from stadtmeisterschaft.storage import Store
@@ -20,10 +20,49 @@ from stadtmeisterschaft.ui.pool_page import PoolPage
 
 def tournament(count=3):
     people = [Participant(str(i), "Kind", str(i), "JC", 2017, "M", 20000) for i in range(count)]
-    return Tournament(people, [Pool("Pool 01", [p.id for p in people])], event_date="2026-11-19")
+    return Tournament(people, [Pool("Pool 01", [p.id for p in people], scoring_choice="normal")], event_date="2026-11-19")
 
 
 class ParticipantStatusTests(unittest.TestCase):
+    def test_unresolved_friendship_rolls_back_first_status_results_in_every_pool(self):
+        original = tournament()
+        original.age_classes = [AgeClass("U11", [2017]), AgeClass("U13", [2017])]
+        regular = original.pool("Pool 01")
+        original.configure_pool_scoring(regular.id, "auto", dict.fromkeys(regular.members, "U11"))
+        friend = original.create_pool("friendship")
+        extra = Participant("extra", "Ada", "Offen", "JC", 2017, "F", 20000)
+        original.participants.append(extra)
+        original.move("0", friend)
+        original.move(extra.id, friend)
+        before = deepcopy(original)
+        with self.assertRaisesRegex(RuleError, "Pool 02.*Ada Offen"):
+            original.set_participant_status("0", "withdrawn")
+        self.assertEqual(original, before)
+        original.configure_pool_scoring(friend, "auto", {extra.id: "U13"})
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory))
+            store.save(original)
+            session = TournamentSession(store, original)
+            with patch.object(store, "save", side_effect=OSError("voll")):
+                with self.assertRaisesRegex(OSError, "voll"):
+                    session.change(lambda state: state.set_participant_status("0", "withdrawn"))
+            self.assertIs(session.state, original)
+            self.assertEqual(store.load(), original)
+            state = session.change(lambda candidate: candidate.set_participant_status("0", "withdrawn"))
+            self.assertEqual(Store(Path(directory)).load(), state)
+        for pool in state.pools:
+            self.assertTrue(pool.started)
+            self.assertEqual(pool.scoring_lock.system, "eight")
+            self.assertEqual(pool.scoring_lock.youngest_class, "U11")
+            self.assertEqual(pool.results["1"], FightResult("0:1", 0, 8, "withdrawal"))
+        state.set_participant_status(extra.id, "withdrawn")
+        self.assertEqual(state.pool(friend).results["1"], FightResult("0:1", 0, 8, "withdrawal"))
+        state.set_participant_status("0", "disqualified")
+        self.assertEqual(state.pool(friend).results["1"], FightResult("0:1", 0, 8, "disqualification"))
+        state.set_participant_status(extra.id, "disqualified")
+        self.assertEqual(state.pool(friend).results["1"], FightResult("0:0", 0, 0, "both_disqualified"))
+        self.assertEqual([row.points for row in state.evaluate_pool(friend)[0]], [0, 0])
+
     def test_withdrawal_keeps_played_and_injury_results_and_fills_open_fights(self):
         state = tournament()
         played = FightResult("0:1", 7, 10, "injury")
@@ -105,6 +144,7 @@ class ParticipantStatusTests(unittest.TestCase):
         friend = state.create_pool("friendship")
         for pid in ("0", "1"):
             state.move(pid, friend)
+        state.configure_pool_scoring(friend, "normal", {})
         state.set_participant_status("0", "withdrawn")
         self.assertTrue(all(pool.started for pool in state.pools))
         self.assertEqual(state.pool(friend).results["1"].reason, "withdrawal")

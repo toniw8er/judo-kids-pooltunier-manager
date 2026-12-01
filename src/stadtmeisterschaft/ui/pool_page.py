@@ -1,14 +1,17 @@
 """Eine Poolseite für Namen, Begegnungen und gespeicherte Ergebniseingaben."""
-from PySide6.QtCore import Qt
+from dataclasses import replace
+
+from PySide6.QtCore import QRegularExpression, Qt
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel,
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMenuBar, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
     QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem,
 )
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QRegularExpressionValidator
 
-from stadtmeisterschaft.domain import FightResult, RESULT_REASONS, RuleError
+from stadtmeisterschaft.domain import (FightResult, MAX_REPORTED_SCORE, NORMAL_SCORES, RESULT_REASONS, RuleError,
+                                       SCORING_CHOICES, injury_score, walkover_score)
 from .bookmarks import ParticipantSummary, install_bookmark_menu, show_bookmark_menu, update_button
 from .planning_details import (FriendshipLinks, PlanningWarnings, pair_member_notes, participant_planning_text,
                                friendship_pools, pool_planning_notes, weight_comparison, weight_text)
@@ -50,10 +53,40 @@ class PoolPage(QDialog):
         context = QLabel(window.event_label.text())
         context.setWordWrap(True)
         layout.addWidget(context)
-        class_note = QLabel(window.state.pool_class_note(pool_id))
-        class_note.setWordWrap(True)
-        class_note.setVisible(bool(class_note.text()))
-        layout.addWidget(class_note)
+        self.class_note = QLabel()
+        self.class_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.class_note.setWordWrap(True)
+        layout.addWidget(self.class_note)
+        self.scoring_choice = QComboBox()
+        self.scoring_choice.setObjectName("pool-scoring")
+        for key, label in SCORING_CHOICES.items():
+            self.scoring_choice.addItem(label, key)
+        self.scoring_choice.setCurrentIndex(self.scoring_choice.findData(pool.scoring_choice))
+        self.start_classes = {}
+        self.scoring_settings = QWidget()
+        scoring_form = QFormLayout(self.scoring_settings)
+        scoring_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        scoring_form.addRow("Wertungssystem", self.scoring_choice)
+        for pid in pool.members:
+            choice = QComboBox()
+            choice.setObjectName(f"start-class-{pid}")
+            resolved = window.state.participation_class(pool, pid)
+            default = f"{resolved.name} (aus Zuordnung)" if resolved and pid not in pool.start_classes else "Aus Zuordnung"
+            choice.addItem(default, "")
+            for age_class in window.state.eligible_start_classes(pid):
+                choice.addItem(age_class.name, age_class.name)
+            selected = window.state.stored_start_class(pool, pid)
+            if selected and choice.findData(selected) < 0:
+                choice.addItem(f"{selected} (Zuordnung prüfen)", selected)
+            choice.setCurrentIndex(choice.findData(selected))
+            scoring_form.addRow(window.state.participant(pid).name, choice)
+            self.start_classes[pid] = choice
+        self.scoring_button = QPushButton("Startklassen und Wertung")
+        self.scoring_button.setCheckable(True)
+        self.scoring_button.toggled.connect(self.scoring_settings.setVisible)
+        self.scoring_settings.hide()
+        layout.addWidget(self.scoring_button)
+        layout.addWidget(self.scoring_settings)
         self.members_context = ParticipantSummary(window, lambda pid: self.edit_bookmark("participant", pid))
         layout.addWidget(self.members_context)
         self.friendship_links = FriendshipLinks()
@@ -105,11 +138,14 @@ class PoolPage(QDialog):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(6)
+        self.score_headings = []
         for column, label in enumerate(["Nr.", "Erstgenannte/r", "", "Zweitgenannte/r",
                                         "Ausgang 1. : 2.", "UB 1.", "", "UB 2.", "Ergebnisgrund"]):
             heading = QLabel(label)
             heading.setStyleSheet("font-weight: 700;")
             grid.addWidget(heading, 0, column)
+            if column in (5, 7):
+                self.score_headings.append(heading)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         self.editors = []
@@ -130,8 +166,8 @@ class PoolPage(QDialog):
             outcome = self._choice(["1:0", "0:1", "0:0"])
             outcome.setObjectName(f"outcome-{number}")
             outcome.setMinimumWidth(80)
-            first_ub = self._choice([0, 5, 7, 10])
-            second_ub = self._choice([0, 5, 7, 10])
+            first_ub = self._choice(NORMAL_SCORES)
+            second_ub = self._choice(NORMAL_SCORES)
             for combo in (first_ub, second_ub):
                 combo.setMinimumWidth(55)
             first_ub.setObjectName(f"first-ub-{number}")
@@ -141,10 +177,6 @@ class PoolPage(QDialog):
             grid.addWidget(QLabel(":"), number, 6)
             grid.addWidget(second_ub, number, 7)
             grid.setRowMinimumHeight(number, 40)
-            result = pool.results.get(str(number))
-            if result:
-                for combo, value in [(outcome, result.outcome), (first_ub, result.first), (second_ub, result.second)]:
-                    combo.setCurrentIndex(combo.findData(value))
             self.editors.append((outcome, first_ub, second_ub))
             reason = QComboBox()
             for key, label in RESULT_REASONS.items():
@@ -156,6 +188,11 @@ class PoolPage(QDialog):
             note.setWordWrap(True)
             grid.addWidget(note, 1, 0, 1, 8)
         layout.addWidget(fights)
+        self.score_warning = QLabel()
+        self.score_warning.setWordWrap(True)
+        self.score_warning.setStyleSheet("color: #985000;")
+        layout.addWidget(self.score_warning)
+        self.editing_system = "normal"
 
         self.evaluation_label = QLabel()
         self.evaluation_label.setWordWrap(True)
@@ -204,7 +241,16 @@ class PoolPage(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Close).setText("Zur Übersicht")
         buttons.rejected.connect(self.reject)
         dialog_layout.addWidget(buttons)
+        self._refresh_scoring()
         self._load_results()
+        self.scoring_choice.currentIndexChanged.connect(self._refresh_scoring)
+        for combo in self.start_classes.values():
+            combo.currentIndexChanged.connect(self._refresh_scoring)
+        for index, (row, reason) in enumerate(zip(self.editors, self.reason_editors)):
+            row[0].currentIndexChanged.connect(lambda _, current=index: self._prefill_special_result(current))
+            reason.currentIndexChanged.connect(lambda _, current=index: self._prefill_special_result(current))
+            for combo in row[1:]:
+                combo.currentTextChanged.connect(self._refresh_score_warning)
         self._saved_signature = self._signature()
         self._refresh_note()
         resize_to_screen(self, 1100, 850, screen=window.screen())
@@ -236,24 +282,126 @@ class PoolPage(QDialog):
             combo.addItem(str(value), value)
         return combo
 
+    @staticmethod
+    def _score_value(combo):
+        if not combo.isEditable():
+            return combo.currentData()
+        value = combo.currentText().strip()
+        if not value or value == "—":
+            return None
+        try:
+            return int(value)
+        except ValueError:
+            raise RuleError("Bitte eine gültige ganze Wertungszahl eingeben.") from None
+
+    @staticmethod
+    def _set_score(combo, value):
+        if combo.isEditable():
+            combo.setEditText("" if value is None else str(value))
+        else:
+            if value is not None and combo.findData(value) < 0:
+                combo.addItem(str(value), value)
+            combo.setCurrentIndex(combo.findData(value))
+
+    def _scoring_selection(self):
+        pool = self.main_window.state.pool(self.pool_id)
+        if pool.scoring_lock and pool.started:
+            return pool.scoring_choice, pool.start_classes.copy()
+        return self.scoring_choice.currentData(), {
+            pid: combo.currentData() for pid, combo in self.start_classes.items() if combo.currentData()
+        }
+
+    def _refresh_scoring(self):
+        state = self.main_window.state
+        pool = state.pool(self.pool_id)
+        choice, classes = self._scoring_selection()
+        candidate = replace(pool, scoring_choice=choice, start_classes=classes)
+        scoring, _ = state.pool_scoring(candidate)
+        self.class_note.setText(state.pool_class_note(self.pool_id, preview=candidate))
+        self.class_note.setVisible(bool(self.class_note.text()))
+        self.scoring_choice.setEnabled(pool.scoring_lock is None)
+        for combo in self.start_classes.values():
+            combo.setEnabled(not pool.started)
+        system = scoring.system if scoring else "normal"
+        if system != self.editing_system:
+            self.editing_system = system
+            for number, heading in enumerate(self.score_headings, 1):
+                heading.setText(f"Wertung {number}." if system == "eight" else f"UB {number}.")
+            for row in self.editors:
+                for combo in row[1:]:
+                    value = self._score_value(combo)
+                    combo.blockSignals(True)
+                    combo.clear()
+                    combo.addItem("—", None)
+                    combo.setEditable(system == "eight")
+                    if combo.isEditable():
+                        combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+                        digits = len(str(MAX_REPORTED_SCORE))
+                        digits_only = QRegularExpression("[0-9]{0," + str(digits) + "}")
+                        combo.setValidator(QRegularExpressionValidator(digits_only, combo))
+                        combo.lineEdit().setPlaceholderText("—")
+                        combo.lineEdit().setMaxLength(digits)
+                    for score in range(9) if system == "eight" else NORMAL_SCORES:
+                        combo.addItem(str(score), score)
+                    self._set_score(combo, value)
+                    combo.blockSignals(False)
+        headings = ["Name", "Pkt.", "Siege", "Wertung +" if system == "eight" else "UB +",
+                    "Wertung −" if system == "eight" else "UB −", "Diff.", "Platz"]
+        self.standings.setHorizontalHeaderLabels(headings)
+        for row, reason in zip(self.editors, self.reason_editors):
+            auto_result = reason.currentData() in {"withdrawal", "both_withdrawn", "disqualification", "both_disqualified"}
+            for combo in (*row, reason):
+                combo.setEnabled(scoring is not None and not auto_result)
+        self._refresh_score_warning()
+
+    def _refresh_score_warning(self):
+        unusual = []
+        if self.editing_system == "eight":
+            for number, (_, first, second) in enumerate(self.editors, 1):
+                if any((self._score_value(combo) or 0) > 8 for combo in (first, second)):
+                    unusual.append(str(number))
+        self.score_warning.setVisible(bool(unusual))
+        self.score_warning.setText("Gemeldete Wertung über 8 bitte prüfen · Kampf " + ", ".join(unusual) if unusual else "")
+
+    def _prefill_special_result(self, index):
+        outcome, first, second = self.editors[index]
+        reason = self.reason_editors[index].currentData()
+        if reason not in {"injury", "nonattendance"} or outcome.currentData() not in {"1:0", "0:1"}:
+            return
+        winner, loser = (first, second) if outcome.currentData() == "1:0" else (second, first)
+        if self._score_value(winner) is None:
+            value = injury_score(self.editing_system) if reason == "injury" else walkover_score(self.editing_system)
+            self._set_score(winner, value)
+        if reason == "nonattendance" and self._score_value(loser) is None:
+            self._set_score(loser, 0)
+
     def _signature(self):
-        return (self.pool_name.text(), self.pool_mat.text(), tuple(tuple(combo.currentData() for combo in row) for row in self.editors),
+        return (self._scoring_selection(), self.pool_name.text(), self.pool_mat.text(),
+                tuple((outcome.currentData(), self._score_value(first), self._score_value(second))
+                      for outcome, first, second in self.editors),
                 tuple(combo.currentData() for combo in self.reason_editors))
 
     def _load_results(self):
         state = self.main_window.state
         pool = state.pool(self.pool_id)
+        scoring, _ = state.pool_scoring(pool)
         for number, ((a, b), editors, reason) in enumerate(zip(pool.fight_order, self.editors, self.reason_editors), 1):
             result = pool.results.get(str(number))
-            locked = bool(result and result.automatic) or any(
+            locked = scoring is None or bool(result and result.automatic) or any(
                 state.participant(pool.members[pos - 1]).disqualified for pos in (a, b))
-            for combo, value in zip(editors, (result.outcome, result.first, result.second) if result else (None,) * 3):
-                combo.setCurrentIndex(combo.findData(value))
+            outcome, first, second = editors
+            for combo in (*editors, reason):
+                combo.blockSignals(True)
                 combo.setEnabled(not locked)
+            outcome.setCurrentIndex(outcome.findData(result.outcome if result else None))
+            self._set_score(first, result.first if result else None)
+            self._set_score(second, result.second if result else None)
             reason.setCurrentIndex(reason.findData(result.reason if result else "played"))
-            reason.setEnabled(not locked)
+            for combo in (*editors, reason):
+                combo.blockSignals(False)
             for index in range(reason.count()):
                 reason.model().item(index).setEnabled(reason.itemData(index) in {"played", "injury", "nonattendance"})
+        self._refresh_score_warning()
 
     def _refresh_participant_labels(self):
         state = self.main_window.state
@@ -279,7 +427,7 @@ class PoolPage(QDialog):
         pool = state.pool(self.pool_id)
         self._refresh_participant_labels()
         update_button(self.bookmark_button, pool.bookmark)
-        self.members_context.set_entries([(pid, participant_planning_text(state, pid)) for pid in pool.members])
+        self.members_context.set_entries([(pid, participant_planning_text(state, pid, pool)) for pid in pool.members])
         self.friendship_links.refresh(state, self.pool_id)
         self.warnings.set_notes(pool_planning_notes(state, self.pool_id))
         self.friendship_button.setEnabled(self.main_window.state.friendship_search_available(self.pool_id))
@@ -320,16 +468,33 @@ class PoolPage(QDialog):
 
     def toggle_start(self):
         started = not self.main_window.state.pool(self.pool_id).started
-        saved = self.main_window.set_pool_started(self.pool_id, started)
+        choice, classes = self._scoring_selection()
+
+        def apply(state):
+            state.configure_pool_scoring(self.pool_id, choice, classes)
+            state.set_pool_started(self.pool_id, started)
+
+        saved = self.main_window.change(apply, "Pool gestartet." if started else "Poolstart zurückgenommen.")
         self.message.setText(self.main_window.message.text())
         if saved:
+            pool = self.main_window.state.pool(self.pool_id)
+            for pid, combo in self.start_classes.items():
+                current = self.main_window.state.stored_start_class(pool, pid)
+                index = combo.findData(current)
+                if index >= 0:
+                    combo.blockSignals(True)
+                    combo.setCurrentIndex(index)
+                    combo.blockSignals(False)
+            self._refresh_scoring()
+            self._saved_signature = (self._scoring_selection(), *self._saved_signature[1:])
             self._refresh_note()
+        return saved
 
     def save(self, complete=False, *, status=None) -> bool:
         try:
             results = {}
-            for number, row in enumerate(self.editors, 1):
-                values = tuple(combo.currentData() for combo in row)
+            for number, (outcome, first, second) in enumerate(self.editors, 1):
+                values = (outcome.currentData(), self._score_value(first), self._score_value(second))
                 if all(value is None for value in values):
                     if self.reason_editors[number - 1].currentData() != "played":
                         raise RuleError(f"Kampf {number}: Bitte zum Ergebnisgrund auch das vollständige Ergebnis erfassen.")
@@ -338,6 +503,7 @@ class PoolPage(QDialog):
                     raise RuleError(f"Kampf {number}: Bitte Ausgang und beide Unterbewertungen auswählen oder alle drei Felder leeren.")
                 results[str(number)] = FightResult(*values, self.reason_editors[number - 1].currentData())
             def apply(state):
+                state.configure_pool_scoring(self.pool_id, *self._scoring_selection())
                 state.save_pool(self.pool_id, self.pool_name.text(), results, mat=self.pool_mat.text())
                 if status:
                     state.set_participant_status(*status)
@@ -353,6 +519,7 @@ class PoolPage(QDialog):
             self.pool_mat.setText(pool.mat)
             self.setWindowTitle(pool.display_name)
             self.heading.setText(("Freundschaftskampf · " if pool.is_friendship else "") + pool.display_name)
+            self._refresh_scoring()
             self._load_results()
             self._saved_signature = self._signature()
             self._refresh_note()

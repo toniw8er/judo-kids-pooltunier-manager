@@ -20,6 +20,7 @@ from stadtmeisterschaft.ui.bookmarks import BookmarkDialog
 from stadtmeisterschaft.ui.friendship_search import FriendshipSearch
 from stadtmeisterschaft.ui.import_merge import ImportMerge
 from stadtmeisterschaft.ui.pool_page import PoolPage
+from stadtmeisterschaft.ui.main_window import Window
 from stadtmeisterschaft.ui.tournament_config import TournamentConfig
 from stadtmeisterschaft.sheets import HEADERS, read_participants, write_ods
 
@@ -95,6 +96,62 @@ def small_window_examples(app, window, pool_id, examples):
             page.close()
 
 
+def scoring_examples(app, folder, examples):
+    window = Window(folder)
+
+    def prepare(state):
+        state.is_demo = True
+        state.participants = demo(10).participants
+        for person, year in zip(state.participants, [2019, 2020, 2017, 2017, 2018, 2017, 2018, 2014, 2017, 2017]):
+            person.birth_year = year
+        state.configure("Stadtmeisterschaft · Wertungsprüfung", "2026-11-18",
+                        [AgeClass("U8", [2018, 2019, 2020], True), AgeClass("U11", [2017, 2018], True),
+                         AgeClass("Jugend", [2015, 2016], age_limit=13)])
+
+        def add_pool(name, indexes, kind="regular"):
+            pool_id = state.create_pool(kind, name)
+            for i in indexes:
+                state.move(state.participants[i].id, pool_id)
+            return pool_id
+
+        u8 = add_pool("U8", [0, 1])
+        state.save_pool(u8, "U8", {"1": FightResult("1:0", 8, 2), "2": FightResult("1:0", 6, 2)})
+        state.complete_pool(u8)
+        u11 = add_pool("U11", [2, 3])
+        state.save_pool(u11, "U11", {"1": FightResult("1:0", 4, 4), "2": FightResult("0:0", 4, 4),
+                                    "3": FightResult("0:1", 9999, 9999)})
+        state.complete_pool(u11)
+        mixed = add_pool("Freundschaft U8 / U11", [0, 2, 4], "friendship")
+        state.configure_pool_scoring(mixed, "auto", {state.participants[4].id: "U11"})
+        state.save_pool(mixed, "Freundschaft U8 / U11", {"1": FightResult("1:0", 4, 2, "injury"),
+                                                      "3": FightResult("0:1", 0, 8, "nonattendance")})
+        state.set_participant_status(state.participants[0].id, "withdrawn")
+        state.complete_pool(mixed)
+        add_pool("Zuordnung offen", [6, 7])
+
+    assert window.change(prepare, "Wertungsprüfdaten gespeichert."), window.message.text()
+    window.show()
+    app.processEvents()
+    window.grab().save(str(examples / "acht-punkte-kacheln.png"))
+    for number, name in [(1, "u8"), (2, "u11"), (3, "freundschaft"), (4, "offen")]:
+        pool_id = f"Pool {number:02}"
+        page = PoolPage(window, pool_id)
+        page.scoring_button.setChecked(number == 4)
+        page.show()
+        app.processEvents()
+        page.grab().save(str(examples / f"acht-punkte-{name}.png"))
+        page.scroll.verticalScrollBar().setValue(page.scroll.verticalScrollBar().maximum())
+        page.grab().save(str(examples / f"acht-punkte-{name}-auswertung.png"))
+        page.close()
+        write_pdf(examples / f"acht-punkte-{name}.pdf", window.state, [window.state.pool(pool_id)])
+    config = TournamentConfig(window)
+    config.show()
+    app.processEvents()
+    config.grab().save(str(examples / "acht-punkte-konfiguration.png"))
+    config.close()
+    window.close()
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     font = Path("C:/Windows/Fonts/segoeui.ttf")
@@ -163,6 +220,7 @@ def main():
     friend = state.create_pool("friendship", "Zusätzliche Begegnungen")
     for person in state.participants[:2]:
         state.move(person.id, friend)
+    state.configure_pool_scoring(friend, "normal", {})
     state.save_pool(friend, "Zusätzliche Begegnungen", {"1": FightResult("0:1", 5, 10)}, mat="Halle A")
     write_pdf(examples / "poollisten-beispiel.pdf", state, state.pools)
     printer = QPrinter(QPrinter.PrinterMode.HighResolution)
@@ -182,6 +240,7 @@ def main():
             friend_id = candidate.create_pool("friendship", "Zusätzliche Begegnungen")
             for person in candidate.participants[:2]:
                 candidate.move(person.id, friend_id)
+            candidate.configure_pool_scoring(friend_id, "normal", {})
             candidate.save_pool(friend_id, "Zusätzliche Begegnungen", state.pool(friend).results, mat="Halle A")
 
         window.change(prepare, "Prüfdaten gespeichert.")
@@ -374,6 +433,7 @@ def main():
             for index, size in enumerate([2, 3, 4, 5, 1, 5, 5, 5, 5, 5]):
                 pool = candidate.pool(candidate.create_pool())
                 pool.age_class = classes[index // 2].name
+                pool.start_classes = dict.fromkeys(pool.members, pool.age_class)
                 pool.members = [p.id for p in candidate.participants[offset:offset + size]]
                 for number, pid in enumerate(pool.members):
                     person = candidate.participant(pid)
@@ -436,6 +496,7 @@ def main():
                 AgeClass("U13", [2015, 2016]), AgeClass("U15", [2013, 2014])])
             source = candidate.pool(candidate.create_pool())
             source.members, source.age_class = [candidate.participants[0].id], "U11"
+            source.start_classes = dict.fromkeys(source.members, source.age_class)
             existing = candidate.pool(candidate.create_pool("friendship", "Bereits geplante Freundschaft"))
             existing.members = [candidate.participants[1].id, candidate.participants[3].id]
         search_window.change(prepare_search, "Prüfdaten Freundschaftssuche")
@@ -482,6 +543,7 @@ def main():
         ages_page.close()
         search_window.close()
         sidebar_examples(app, Path(directory) / "orga-notizen", examples)
+        scoring_examples(app, Path(directory) / "acht-punkte", examples)
     print(f"Prüfmuster erzeugt: {examples}")
 
 

@@ -1,5 +1,5 @@
 """Turnierdaten und Fachregeln, unabhängig von Qt."""
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 import re
@@ -38,6 +38,21 @@ class Participant:
         return "Disqualifiziert" if self.disqualified else "Zurückgezogen" if self.withdrawn else "Aktiv"
 
 
+SCORING_LABELS = {"normal": "Normales System", "eight": "Acht-Punkte-System"}
+SCORING_CHOICES = {"auto": "Automatisch", **SCORING_LABELS}
+NORMAL_SCORES = (0, 5, 7, 10)
+MAX_REPORTED_SCORE = 9999
+SCORING_VERSION = 1
+
+
+def walkover_score(system: str) -> int:
+    return 8 if system == "eight" else 10
+
+
+def injury_score(system: str) -> int:
+    return 4 if system == "eight" else 10
+
+
 RESULT_REASONS = {
     "played": "Ausgetragen", "injury": "Aufgabe / Verletzung",
     "nonattendance": "Nichtantritt", "withdrawal": "Rückzug",
@@ -63,21 +78,27 @@ class FightResult:
     def zero_points(self) -> bool:
         return self.reason in {"both_withdrawn", "both_disqualified"}
 
-    def validate(self) -> None:
+    def validate(self, system: str = "normal") -> None:
         if self.reason not in RESULT_REASONS:
             raise RuleError("Unbekannter Ergebnisgrund.")
         if self.outcome not in {"1:0", "0:1", "0:0"}:
             raise RuleError("Als Ausgang bitte 1:0, 0:1 oder 0:0 auswählen.")
-        if any(type(value) is not int or value not in {0, 5, 7, 10}
-               for value in (self.first, self.second)):
+        scores = (self.first, self.second)
+        if system == "eight":
+            if any(type(value) is not int or not 0 <= value <= MAX_REPORTED_SCORE for value in scores):
+                raise RuleError(f"Wertungen müssen ganze Zahlen zwischen 0 und {MAX_REPORTED_SCORE} sein.")
+        elif any(type(value) is not int or value not in NORMAL_SCORES for value in scores):
             raise RuleError("Unterbewertungen müssen 0, 5, 7 oder 10 sein.")
         if self.zero_points:
             if (self.outcome, self.first, self.second) != ("0:0", 0, 0):
                 raise RuleError("Bei beidseitigem Rückzug oder Disqualifikation müssen sämtliche Werte null sein.")
         elif self.reason != "played":
-            winner, loser = ((self.first, self.second) if self.outcome == "1:0" else (self.second, self.first))
-            if self.outcome == "0:0" or winner != 10 or (self.reason != "injury" and loser != 0):
-                raise RuleError("Kampflose Siege benötigen UB 10:0; bei Aufgabe bleibt die UB des Verlierers erhalten.")
+            if self.outcome == "0:0":
+                raise RuleError("Für dieses Ergebnis muss ein Sieger gewählt werden.")
+            winner, loser = scores if self.outcome == "1:0" else scores[::-1]
+            score = walkover_score(system)
+            if self.reason != "injury" and (winner, loser) != (score, 0):
+                raise RuleError(f"Kampflose Siege benötigen Unterbewertungen {score}:0.")
 
 
 @dataclass
@@ -85,6 +106,21 @@ class AgeClass:
     name: str
     years: list[int]
     mixed: bool = False
+    age_limit: int | None = None
+
+    @property
+    def named_age_limit(self) -> int | None:
+        match = re.fullmatch(r"U\s*([1-9][0-9]?)", self.name.strip().upper())
+        return int(match[1]) if match else None
+
+    @property
+    def scoring_age_limit(self) -> int | None:
+        return self.named_age_limit or self.age_limit
+
+    @property
+    def scoring_system(self) -> str | None:
+        limit = self.scoring_age_limit
+        return None if limit is None else "eight" if limit <= 11 else "normal"
 
     def validate(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -93,6 +129,10 @@ class AgeClass:
             raise RuleError(f"{self.name}: Bitte gültige Jahrgänge zwischen 1900 und 2100 festlegen.")
         if type(self.mixed) is not bool:
             raise RuleError("Die Freigabe gemischter Gruppen muss ein Ja/Nein-Wert sein.")
+        if self.age_limit is not None and (type(self.age_limit) is not int or not 1 <= self.age_limit <= 99):
+            raise RuleError(f"{self.name}: Die Altersgrenze muss zwischen 1 und 99 liegen.")
+        if self.named_age_limit and self.age_limit not in (None, self.named_age_limit):
+            raise RuleError(f"{self.name}: Die Altersgrenze ergibt sich aus dem U-Klassennamen.")
 
 
 def parse_years(value: str) -> list[int]:
@@ -119,6 +159,14 @@ def format_years(years: list[int]) -> str:
     return ", ".join(str(group[0]) if len(group) == 1 else f"{group[0]}–{group[-1]}" for group in groups)
 
 
+@dataclass(frozen=True)
+class PoolScoring:
+    system: str
+    youngest_class: str
+    start_classes: dict[str, str]
+    version: int = SCORING_VERSION
+
+
 @dataclass
 class Pool:
     id: str
@@ -134,6 +182,9 @@ class Pool:
     mat: str = ""
     print_revision: int = 1
     bookmark: str | None = None
+    scoring_choice: str = "auto"
+    start_classes: dict[str, str] = field(default_factory=dict)
+    scoring_lock: PoolScoring | None = None
 
     @property
     def is_friendship(self) -> bool:
@@ -191,12 +242,12 @@ class Tournament:
     is_demo: bool = False
 
     def to_dict(self) -> dict:
-        return {"schema_version": 6, **asdict(self)}
+        return {"schema_version": 7, **asdict(self)}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Tournament":
         version = data.get("schema_version", 0)
-        if type(version) is not int or version not in (0, 1, 2, 3, 4, 5, 6):
+        if type(version) is not int or version not in (0, 1, 2, 3, 4, 5, 6, 7):
             raise RuleError("Dieser Wettkampfstand benötigt eine andere Programmversion.")
         pools = []
         for entry in data["pools"]:
@@ -220,6 +271,18 @@ class Tournament:
                     raise RuleError("Das alte Testergebnis passt nicht zur Poolbesetzung.")
                 outcome = {"Erstes Kind": "1:0", "Zweites Kind": "0:1", "Unentschieden": "0:0"}
                 values["results"]["1"] = FightResult(outcome[legacy["winner"]], legacy["first"], legacy["second"])
+            if version < 7:
+                values["scoring_choice"] = "normal"
+                assigned = {pid: values["age_class"] for pid in values["members"] if values["age_class"]}
+                values["start_classes"] = assigned
+                if values.get("started") or values["results"]:
+                    values["scoring_lock"] = PoolScoring("normal", values["age_class"], assigned.copy())
+                # Bereits nummerierte Listen erhalten eine neue Nummer für den Wertungshinweis.
+                if (version >= 5 and values["members"]
+                        and type(values["print_revision"]) is int and values["print_revision"] >= 1):
+                    values["print_revision"] += 1
+            elif values.get("scoring_lock") is not None:
+                values["scoring_lock"] = PoolScoring(**values["scoring_lock"])
             pools.append(Pool(**values))
         participants = []
         for entry in data["participants"]:
@@ -271,7 +334,9 @@ class Tournament:
                 raise RuleError("Ungültiger Wiederöffnungsgrund.")
             if pool.kind not in {"regular", "friendship"}:
                 raise RuleError("Unbekannte Poolart.")
-            self._validate_pool_results(pool, pool.results)
+            self._validate_scoring(pool)
+            if pool.results:
+                self._validate_pool_results(pool, pool.results, pool.scoring_lock.system)
             if type(pool.completed) is not bool or type(pool.reopened) is not bool:
                 raise RuleError("Ungültiger Poolabschlussstatus.")
             if pool.completed and (not pool.started or not pool.ready_to_complete or pool.reopened):
@@ -297,7 +362,8 @@ class Tournament:
             for number, (a, b) in enumerate(pool.fight_order, 1):
                 first, second = self.participant(pool.members[a - 1]), self.participant(pool.members[b - 1])
                 result = pool.results.get(str(number))
-                expected = self._status_result(first, second)
+                score = walkover_score(pool.scoring_lock.system) if pool.scoring_lock else 10
+                expected = self._status_result(first, second, score)
                 optional = len(pool.members) == 2 and number == 3 and pool.third_fight_optional
                 if expected and result is None and not optional:
                     raise RuleError("Eine verpflichtende Statuswertung fehlt.")
@@ -339,7 +405,8 @@ class Tournament:
             self._validate_age_classes(age_classes)
         self.name, self.event_date = name, event_date
         if age_classes is not None:
-            self.age_classes = [AgeClass(c.name.strip(), sorted(set(c.years)), c.mixed) for c in age_classes]
+            # Namen dienen als Referenz. Entfernte Klassen bleiben als offene Zuordnung erkennbar.
+            self.age_classes = [replace(c, name=c.name.strip(), years=sorted(set(c.years))) for c in age_classes]
 
     def create_pool(self, kind: str = "regular", name: str = "") -> str:
         if kind not in {"regular", "friendship"}:
@@ -363,6 +430,12 @@ class Tournament:
                 raise RuleError("Der Start kann nur bei einem Pool ohne Ergebnisse zurückgenommen werden.")
             pool.reopened = False
             pool.reopen_reason = ""
+            if pool.scoring_lock and pool.started:
+                pool.start_classes = {pid: name for pid, name in pool.scoring_lock.start_classes.items()
+                                      if pid in pool.members}
+                pool.scoring_lock = replace(pool.scoring_lock, youngest_class="", start_classes={})
+        else:
+            pool.scoring_lock = self._require_pool_scoring(pool)
         pool.started = started
 
     def delete_pool(self, pool_id: str) -> None:
@@ -377,6 +450,105 @@ class Tournament:
             return []
         return [c for c in self.age_classes
                 if all(self.participant(pid).birth_year in c.years for pid in pool.members)]
+
+    @staticmethod
+    def _validate_scoring(pool: Pool) -> None:
+        if not isinstance(pool.scoring_choice, str) or pool.scoring_choice not in SCORING_CHOICES:
+            raise RuleError("Unbekannte Wahl des Wertungssystems.")
+        if (not isinstance(pool.start_classes, dict) or not set(pool.start_classes).issubset(pool.members)
+                or any(not isinstance(name, str) or not name for name in pool.start_classes.values())):
+            raise RuleError("Ungültige Startklassenzuordnung.")
+        scoring = pool.scoring_lock
+        if scoring is None:
+            if pool.started or pool.results:
+                raise RuleError("Ein gestarteter oder gewerteter Pool braucht ein festes Wertungssystem.")
+            return
+        if (type(scoring.version) is not int or scoring.version != SCORING_VERSION
+                or not isinstance(scoring.system, str) or scoring.system not in SCORING_LABELS
+                or not isinstance(scoring.youngest_class, str)
+                or not isinstance(scoring.start_classes, dict)
+                or any(not isinstance(pid, str) or not isinstance(name, str) or not name
+                       for pid, name in scoring.start_classes.items())
+                or (scoring.youngest_class and scoring.youngest_class not in scoring.start_classes.values())
+                or pool.scoring_choice not in ("auto", scoring.system)
+                or not set(scoring.start_classes).issubset(pool.members)
+                or (not pool.started and (scoring.start_classes or scoring.youngest_class))
+                or (pool.started and pool.scoring_choice == "auto"
+                    and (not scoring.youngest_class or set(scoring.start_classes) != set(pool.members)))):
+            raise RuleError("Ungültiges festes Wertungssystem.")
+
+    def eligible_start_classes(self, participant_id: str) -> list[AgeClass]:
+        year = self.participant(participant_id).birth_year
+        return [age_class for age_class in self.age_classes if year in age_class.years]
+
+    @staticmethod
+    def stored_start_class(pool: Pool, participant_id: str) -> str:
+        if pool.scoring_lock and pool.started:
+            return pool.scoring_lock.start_classes.get(participant_id, "")
+        return pool.start_classes.get(participant_id, "")
+
+    def regular_start_class(self, participant_id: str) -> str:
+        regular = next((pool for pool in self.pools
+                        if not pool.is_friendship and participant_id in pool.members), None)
+        return self.stored_start_class(regular, participant_id) if regular else ""
+
+    def _participation_options(self, pool: Pool, participant_id: str) -> list[AgeClass]:
+        stored = self.stored_start_class(pool, participant_id)
+        if not stored and pool.is_friendship and not pool.started:
+            stored = self.regular_start_class(participant_id)
+        eligible = self.eligible_start_classes(participant_id)
+        return [age_class for age_class in eligible if age_class.name == stored] if stored else eligible
+
+    def participation_class(self, pool: Pool, participant_id: str) -> AgeClass | None:
+        options = self._participation_options(pool, participant_id)
+        return options[0] if len(options) == 1 else None
+
+    def pool_scoring(self, pool: Pool) -> tuple[PoolScoring | None, list[str]]:
+        if pool.scoring_lock and pool.started:
+            return pool.scoring_lock, []
+        assigned, ordered, unresolved = {}, [], []
+        for pid in pool.members:
+            age_class = self.participation_class(pool, pid)
+            if age_class:
+                assigned[pid] = age_class.name
+                if age_class.scoring_age_limit is not None:
+                    ordered.append(age_class)
+                    continue
+            unresolved.append(pid)
+        youngest = min(ordered, key=lambda age: (age.scoring_age_limit, age.name.casefold()), default=None)
+        if pool.scoring_choice == "auto" and (unresolved or youngest is None):
+            return None, unresolved
+        if pool.scoring_lock:
+            system = pool.scoring_lock.system
+        else:
+            system = youngest.scoring_system if pool.scoring_choice == "auto" else pool.scoring_choice
+        return PoolScoring(system, youngest.name if youngest and not unresolved else "", assigned), unresolved
+
+    def _require_pool_scoring(self, pool: Pool) -> PoolScoring:
+        scoring, unresolved = self.pool_scoring(pool)
+        if scoring is None:
+            names = ", ".join(self.participant(pid).name for pid in unresolved)
+            reason = f"Startklasse oder Altersgrenze offen für {names}." if names else "Keine Startklasse vorhanden."
+            action = "Startklassen klären." if pool.scoring_lock else "Startklassen klären oder das Wertungssystem bewusst wählen."
+            raise RuleError(f"{pool.display_name}: {reason} {action}")
+        return scoring
+
+    def configure_pool_scoring(self, pool_id: str, choice: str, start_classes: dict[str, str]) -> None:
+        pool = self.pool(pool_id)
+        if pool.scoring_lock and choice != pool.scoring_choice:
+            raise RuleError("Das Wertungssystem ist seit der ersten Wertung oder dem ersten Start fest.")
+        if pool.scoring_lock and pool.started:
+            if start_classes != pool.start_classes:
+                raise RuleError("Die Startklassen sind bei gestarteter Besetzung fest.")
+            return
+        if (not isinstance(choice, str) or choice not in SCORING_CHOICES
+                or not isinstance(start_classes, dict) or not set(start_classes).issubset(pool.members)):
+            raise RuleError("Ungültige Wertungswahl oder Startklassenzuordnung.")
+        for pid, name in start_classes.items():
+            # Bereits gespeicherte, inzwischen entfernte Zuordnungen bleiben sichtbar.
+            if name != pool.start_classes.get(pid) and name not in {age.name for age in self.eligible_start_classes(pid)}:
+                raise RuleError(f"{self.participant(pid).name}: Die gewählte Startklasse ist für den Jahrgang nicht zugelassen.")
+        pool.scoring_choice, pool.start_classes = choice, dict(start_classes)
 
     def friendship_search_available(self, pool_id: str) -> bool:
         pool = self.pool(pool_id)
@@ -412,12 +584,14 @@ class Tournament:
         fixed = {pid for pool in protected if not pool.is_friendship for pid in pool.members}
         planned, _ = plan_pools([p for p in self.participants if p.id not in fixed], self.age_classes)
         # Erst nach vollständiger Berechnung bestehende Pools ersetzen.
-        self.pools = protected
+        candidate = replace(self, pools=protected.copy())
         for entry in planned:
-            pool = self.pool(self.create_pool())
+            pool = candidate.pool(candidate.create_pool())
             pool.members = list(entry.members)
             pool.age_class = entry.age_class
-            self._apply_status_results(pool)
+            pool.start_classes = dict.fromkeys(pool.members, entry.age_class)
+            candidate._apply_status_results(pool)
+        self.pools, self.next_pool_number = candidate.pools, candidate.next_pool_number
 
     def participant_planning_note(self, participant_id: str) -> str:
         child = self.participant(participant_id)
@@ -425,12 +599,22 @@ class Tournament:
             return "Keine passende Altersklasse konfiguriert"
         return ""
 
-    def pool_class_note(self, pool_id: str) -> str:
-        pool = self.pool(pool_id)
-        if pool.age_class:
-            return "Startklasse: " + pool.age_class
-        classes = self.common_age_classes(pool_id)
-        return "Jahrgangszuordnung: " + ", ".join(c.name for c in classes) if classes else ""
+    def pool_class_note(self, pool_id: str, *, preview: Pool | None = None) -> str:
+        pool = self.pool(pool_id) if preview is None else preview
+        if not pool.members:
+            return ""
+        scoring, _ = self.pool_scoring(pool)
+        if scoring is None:
+            return "Wertung offen · Startklasse oder Altersgrenze klären"
+        if scoring.youngest_class:
+            label = "Niedrigste Startklasse" if pool.scoring_choice != "auto" or pool.scoring_lock else "Wertung nach"
+            note = f"{label} {scoring.youngest_class} · "
+        else:
+            note = "Startklasse offen · "
+        choice = " (manuell)" if pool.scoring_choice != "auto" else ""
+        if pool.scoring_lock:
+            choice += " · fest"
+        return note + SCORING_LABELS[scoring.system] + choice
 
     def other_friendship_note(self, participant_id: str, pool_id: str) -> str:
         others = [p.display_name for p in self.pools
@@ -447,17 +631,18 @@ class Tournament:
             friendship_note = self.other_friendship_note(participant_id, pool_id)
             if friendship_note:
                 warnings.append(friendship_note)
-        classes = [c for c in self.age_classes if not pool.age_class or c.name == pool.age_class]
-        if pool.age_class and classes and child.birth_year not in classes[0].years:
-            warnings.append(f"Jahrgang passt nicht zur Startklasse {pool.age_class}.")
-        elif not pool.age_class and not note:
+        classes = self._participation_options(pool, participant_id)
+        stored = self.stored_start_class(pool, participant_id)
+        if stored and not classes:
+            warnings.append(f"Startklasse {stored}: Jahrgang prüfen oder Klasse wieder konfigurieren.")
+        elif classes:
             eligible = [p for p in people if not self.participant_planning_note(p.id)]
-            if not any(all(p.birth_year in c.years for p in eligible) for c in classes):
-                warnings.append("Jahrgänge im Pool haben keine gemeinsame Altersklasse.")
+            if not any(all(c in self._participation_options(pool, p.id) for p in eligible) for c in classes):
+                warnings.append("Kinder im Pool haben keine gemeinsame Altersklasse.")
         for other in people:
             if other.id == child.id:
                 continue
-            shared = [c for c in classes if child.birth_year in c.years and other.birth_year in c.years]
+            shared = [c for c in classes if c in self._participation_options(pool, other.id)]
             if child.gender != other.gender and shared and not any(c.mixed for c in shared):
                 warnings.append(f"Geschlechtermischung mit {other.name} nicht freigegeben.")
             if max(child.weight_grams, other.weight_grams) * 10 > min(child.weight_grams, other.weight_grams) * 11:
@@ -493,15 +678,16 @@ class Tournament:
             return []
         people = [self.participant(pid) for pid in pool.members]
         warnings = []
-        classes = self.common_age_classes(pool_id)
+        options = [self._participation_options(pool, pid) for pid in pool.members]
+        classes = [c for c in options[0] if all(c in choices for choices in options[1:])]
         if pool.reopened:
             warnings.append(pool.evaluation_note)
         if not pool.is_friendship and len(people) == 1:
             warnings.append("Einzelpool: noch kein regelkonformer Partner zugeordnet.")
-        if pool.age_class:
-            classes = [c for c in classes if c.name == pool.age_class]
-            if not classes:
-                warnings.append(f"Startklasse {pool.age_class}: nach aktuellen Jahrgängen nicht passend oder nicht mehr konfiguriert.")
+        for name in dict.fromkeys(self.stored_start_class(pool, pid) for pid in pool.members):
+            if name and any(self.stored_start_class(pool, pid) == name and not choices
+                            for pid, choices in zip(pool.members, options)):
+                warnings.append(f"Startklasse {name}: nach aktuellen Jahrgängen nicht passend oder nicht mehr konfiguriert.")
         if self.age_classes:
             if not classes:
                 warnings.append("Keine gemeinsame konfigurierte Altersklasse.")
@@ -537,8 +723,7 @@ class Tournament:
                 raise RuleError("Gestartete Pools sind gesperrt.")
             if len(target.members) >= 5:
                 raise RuleError("Der Zielpool ist voll: höchstens fünf Kinder pro Pool.")
-            target.members.append(participant_id)
-            self._apply_status_results(target)
+            self._add_pool_member(target, participant_id)
             return
         if target:
             source = regular_source
@@ -548,11 +733,17 @@ class Tournament:
             raise RuleError("Gestartete Pools sind gesperrt. Das Kind bleibt an seinem Platz.")
         if target and len(target.members) >= 5:
             raise RuleError("Der Zielpool ist voll: höchstens fünf Kinder pro Pool.")
+        if target:
+            self._add_pool_member(target, participant_id)
         if source:
             source.members.remove(participant_id)
-        if target:
-            target.members.append(participant_id)
-            self._apply_status_results(target)
+            source.start_classes.pop(participant_id, None)
+
+    def _add_pool_member(self, pool: Pool, participant_id: str) -> None:
+        candidate = replace(pool, members=[*pool.members, participant_id])
+        self._apply_status_results(candidate)
+        pool.members = candidate.members
+        pool.results, pool.started, pool.scoring_lock = candidate.results, candidate.started, candidate.scoring_lock
 
     def evaluate_pool(self, pool_id: str):
         from .scoring import evaluate_pool
@@ -564,50 +755,66 @@ class Tournament:
         person = self.participant(participant_id)
         if getattr(person, status):
             return
-        setattr(person, status, True)
+        changed = replace(person, **{status: True})
+        candidates, errors = [], []
         for pool in self.pools:
-            if participant_id not in pool.members:
-                continue
-            before = dict(pool.results)
-            self._apply_status_results(pool)
+            if participant_id in pool.members:
+                candidate = replace(pool)
+                try:
+                    self._apply_status_results(candidate, changed)
+                except RuleError as error:
+                    errors.append(str(error))
+                candidates.append((pool, candidate))
+        if errors:
+            raise RuleError("\n".join(errors))
+        setattr(person, status, True)
+        for pool, candidate in candidates:
+            before = pool.results
+            pool.results, pool.started, pool.scoring_lock = candidate.results, candidate.started, candidate.scoring_lock
             if pool.completed and (before != pool.results or status == "disqualified"):
                 pool.completed, pool.reopened = False, True
                 cause = "eine Disqualifikation" if status == "disqualified" else "einen Rückzug"
                 pool.reopen_reason = f"Durch {cause} wurde die Wertung geändert."
 
-    def _apply_status_results(self, pool: Pool) -> None:
+    def _apply_status_results(self, pool: Pool, changed: Participant | None = None) -> None:
+        results = dict(pool.results)
         for number, (a, b) in enumerate(pool.fight_order, 1):
             key = str(number)
-            old = pool.results.get(key)
-            if len(pool.members) == 2 and number == 3 and old is None and pool.third_fight_optional:
+            old = results.get(key)
+            if (number == 3 and len(pool.members) == 2 and old is None
+                    and replace(pool, results=results).third_fight_optional):
                 continue
-            first, second = self.participant(pool.members[a - 1]), self.participant(pool.members[b - 1])
-            result = self._status_result(first, second) if old is None or first.disqualified or second.disqualified else None
-            if result is not None:
-                pool.results[key] = result
-        pool.started = pool.started or bool(pool.results)
+            first, second = (changed if changed and changed.id == pid else self.participant(pid)
+                             for pid in (pool.members[a - 1], pool.members[b - 1]))
+            if old is not None and not (first.disqualified or second.disqualified):
+                continue
+            if first.disqualified or second.disqualified or first.withdrawn or second.withdrawn:
+                pool.scoring_lock = self._require_pool_scoring(pool)
+                results[key] = self._status_result(first, second, walkover_score(pool.scoring_lock.system))
+        pool.results = results
+        pool.started = pool.started or bool(results)
 
     @staticmethod
-    def _status_result(first: Participant, second: Participant) -> FightResult | None:
+    def _status_result(first: Participant, second: Participant, score: int) -> FightResult | None:
         if first.disqualified and second.disqualified:
             return FightResult("0:0", 0, 0, "both_disqualified")
         if first.disqualified or second.disqualified:
-            return (FightResult("0:1", 0, 10, "disqualification") if first.disqualified
-                    else FightResult("1:0", 10, 0, "disqualification"))
+            return (FightResult("0:1", 0, score, "disqualification") if first.disqualified
+                    else FightResult("1:0", score, 0, "disqualification"))
         if first.withdrawn and second.withdrawn:
             return FightResult("0:0", 0, 0, "both_withdrawn")
         if first.withdrawn or second.withdrawn:
-            return (FightResult("0:1", 0, 10, "withdrawal") if first.withdrawn
-                    else FightResult("1:0", 10, 0, "withdrawal"))
+            return (FightResult("0:1", 0, score, "withdrawal") if first.withdrawn
+                    else FightResult("1:0", score, 0, "withdrawal"))
         return None
 
     @staticmethod
-    def _validate_pool_results(pool: Pool, results: dict[str, FightResult]) -> None:
+    def _validate_pool_results(pool: Pool, results: dict[str, FightResult], system: str) -> None:
         allowed = {str(number) for number in range(1, len(pool.fight_order) + 1)}
         if not set(results).issubset(allowed):
             raise RuleError("Ein Ergebnis verweist auf eine nicht vorgesehene Begegnung.")
         for result in results.values():
-            result.validate()
+            result.validate(system)
 
     def pool_print_content(self, pool_id: str) -> tuple:
         """Gedruckte Inhalte ohne Erstellzeit und Standnummer zum Standvergleich.
@@ -619,13 +826,15 @@ class Tournament:
         people = [self.participant(pid) for pid in pool.members]
         weights = [p.weight_grams for p in people]
         return (self.name, self.event_date, self.is_demo, pool.id, pool.name, pool.kind,
-                pool.age_class, pool.mat, pool.completed,
+                self.pool_class_note(pool_id), pool.mat, pool.completed,
                 tuple((p.id, p.name, p.club, p.withdrawn, p.disqualified) for p in people),
                 (min(weights), max(weights)) if weights else (), pool.results)
 
     def save_pool(self, pool_id: str, name: str, results: dict[str, FightResult], *, mat: str | None = None) -> None:
         pool = self.pool(pool_id)
-        self._validate_pool_results(pool, results)
+        scoring = self._require_pool_scoring(pool) if results else pool.scoring_lock
+        if results:
+            self._validate_pool_results(pool, results, scoring.system)
         if not isinstance(name, str):
             raise RuleError("Der Poolname muss ein Text sein.")
         if mat is not None and not isinstance(mat, str):
@@ -637,14 +846,15 @@ class Tournament:
                               for pos in (a, b)) if self.participants else False
             if (disqualified or (old and old.automatic) or (new and new.automatic)) and new != old:
                 raise RuleError(f"Kampf {number}: Automatische Statuswertung oder Disqualifikation ist für Korrekturen gesperrt.")
+        candidate = replace(pool, results=dict(results), scoring_lock=scoring)
+        if self.participants:
+            self._apply_status_results(candidate)
         pool.name = name.strip()
         if mat is not None:
             pool.mat = mat.strip()
-        pool.results = dict(results)
-        if self.participants:
-            self._apply_status_results(pool)
+        pool.results, pool.scoring_lock = candidate.results, candidate.scoring_lock
         # Das Leeren eines Ergebnisses gibt eine einmal gestartete Besetzung nicht frei.
-        pool.started = pool.started or bool(results)
+        pool.started = candidate.started or bool(results)
         if pool.completed and not pool.ready_to_complete:
             pool.completed, pool.reopened = False, True
             pool.reopen_reason = ""
@@ -676,6 +886,7 @@ class Tournament:
             pool.results.clear()
             self.set_pool_started(pool.id, False)
             pool.members = [pid for pid in pool.members if pid not in participant_ids]
+            pool.start_classes = {pid: name for pid, name in pool.start_classes.items() if pid in pool.members}
         self.participants = [person for person in self.participants if person.id not in participant_ids]
 
     def replace_participants(self, incoming: list[Participant]) -> None:
@@ -710,6 +921,7 @@ class Tournament:
         self.participants = people
         for pool in self.pools:
             pool.members = [pid for pid in pool.members if pid in seen]
+            pool.start_classes = {pid: name for pid, name in pool.start_classes.items() if pid in seen}
         self.validate()
 
 

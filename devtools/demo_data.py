@@ -27,7 +27,7 @@ def demo(count: int = 40, event_year: int = 2026) -> Tournament:
     sizes = [3, 5, 2] if count == 10 else [5] * (max(0, count - 5) // 5)
     pools, offset = [], 0
     for i, size in enumerate(sizes):
-        pools.append(Pool(f"Pool {i + 1:02}", [p.id for p in people[offset:offset + size]]))
+        pools.append(Pool(f"Pool {i + 1:02}", [p.id for p in people[offset:offset + size]], scoring_choice="normal"))
         offset += size
     return Tournament(people, pools, name="Stadtmeisterschaft · Entwicklung",
                       event_date=f"{event_year}-11-18", next_pool_number=len(pools) + 1, is_demo=True)

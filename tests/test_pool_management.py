@@ -95,6 +95,7 @@ class PoolManagementTests(unittest.TestCase):
         friend = self.state.create_pool("friendship")
         for child in self.state.pools[0].members[:2]:
             self.state.move(child, friend)
+        self.state.configure_pool_scoring(friend, "normal", {})
         self.state.save_pool(friend, "Freunde", {"1": FightResult("0:1", 5, 10)})
         Store(self.folder).save(self.state)
         loaded = Store(self.folder).load()
@@ -105,6 +106,7 @@ class PoolManagementTests(unittest.TestCase):
         friend = self.state.create_pool("friendship")
         for child in self.state.pools[0].members[:2]:
             self.state.move(child, friend)
+        self.state.configure_pool_scoring(friend, "normal", {})
         self.state.save_pool(friend, "Freunde", {"1": FightResult("1:0", 10, 5)})
         before = self.state.to_dict()
         with self.assertRaises(RuleError):

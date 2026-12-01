@@ -185,7 +185,11 @@ class ImportMergeTests(unittest.TestCase):
         friend = self.window.create_pool('friendship')
         for person in self.session.state.participants[:2]:
             self.window.move(person.id, friend)
-        self.window.change(lambda state: record_result(state, friend, 'Erstes Kind', 10, 0), '')
+        def record_friendship(state):
+            state.configure_pool_scoring(friend, "normal", {})
+            record_result(state, friend, "Erstes Kind", 10, 0)
+
+        self.assertTrue(self.window.change(record_friendship, ""))
         self.window.change(lambda state: state.save_pool(friend, '', {}), '')
         prepared = self.session.prepare_import(self.source([self.changed()]))
         self.assertTrue(prepared.comparison.conflicts[0].locked)

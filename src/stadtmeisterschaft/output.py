@@ -43,8 +43,7 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
     text(0, 0, 740, 38, f"{title} · {pool.id}", 23, True)
     subtitle = f"{pool.name} · {state.name}" if pool.name else state.name
     text(0, 41, 740, 28, subtitle, 11)
-    if pool.age_class:
-        text(0, 68, 740, 12, f"Startklasse: {pool.age_class}", 7)
+    text(0, 66, 780, 13, state.pool_class_note(pool.id), 7)
     if pool.mat:
         text(790, 65, 310, 13, f"Matte: {pool.mat}", 8, True, right=True)
     if people:
@@ -58,6 +57,8 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
 
     # Die Kampffolge ist der Hauptteil für Aushang und Kampfrichtertisch.
     fights = FIGHT_ORDER.get(len(pool.members), [])
+    scoring, _ = state.pool_scoring(pool)
+    score_label = "Wertung" if scoring and scoring.system == "eight" else "UB"
     heading_y = 118
     text(0, 87, 440, 27, "Kampffolge", 14, True)
     text(460, 87, 640, 27, "Nur die weißen Ergebnisfelder ausfüllen", 9, right=True, muted=True)
@@ -66,7 +67,7 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
     cell(385, heading_y, 30, 26, "-", heading=True, centered=True)
     cell(415, heading_y, 345, 26, "Zweitgenannte/r", heading=True)
     cell(760, heading_y, 180, 26, "Ausgang 1. : 2.", heading=True, centered=True, size=9)
-    cell(940, heading_y, 160, 26, "UB 1. : 2.", heading=True, centered=True, size=9)
+    cell(940, heading_y, 160, 26, f"{score_label} 1. : 2.", heading=True, centered=True, size=9)
     fights_top = heading_y + 26
     row_height = min(54, 300 / max(len(fights), 1))
     fight_font = 11 if len(fights) == 10 else 12
@@ -99,7 +100,7 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
     matrix_heading = fights_top + max(len(fights) * row_height, 45) + 16
     status = "ABGESCHLOSSEN" if pool.completed else "VORLÄUFIG" if pool.ready_to_complete else "UNVOLLSTÄNDIG · keine Plätze"
     text(0, matrix_heading, 660, 24, "Auswertung · " + status, 9, muted=True)
-    text(680, matrix_heading, 420, 24, "Matrix: Punkte / eigene UB · nicht ausfüllen", 8, right=True, muted=True)
+    text(680, matrix_heading, 420, 24, f"Matrix: Punkte / eigene {score_label} · nicht ausfüllen", 8, right=True, muted=True)
     table_top = matrix_heading + 26
     name_width, club_width, opponent_width = 300, 240, 46
     matrix_x = name_width + club_width
@@ -109,8 +110,10 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
     for i in range(5):
         cell(matrix_x + i * opponent_width, table_top, opponent_width, 26,
              str(i + 1) if i < len(people) else "", heading=True, centered=True, size=9)
-    for i, label in enumerate(["Pkt.", "Siege", "UB +", "UB -", "Diff.", "Platz"]):
-        cell(summary_x + i * 55, table_top, 55, 26, label, heading=True, centered=True, size=9)
+    totals = ("Wrt.+", "Wrt.-") if score_label == "Wertung" else ("UB +", "UB -")
+    for i, label in enumerate(["Pkt.", "Siege", *totals, "Diff.", "Platz"]):
+        cell(summary_x + i * 55, table_top, 55, 26, label, heading=True, centered=True,
+             size=8 if label.startswith("Wrt.") else 9)
     for row, person in enumerate(people):
         y = table_top + 26 + row * 38
         if person.disqualified:
@@ -125,18 +128,20 @@ def draw_pool(painter: QPainter, area: QRectF, state: Tournament, pool: Pool, *,
                 painter.fillRect(QRectF(x, y, opponent_width, 38), QColor("#d8d8d8"))
             entry = matrix.get((person.id, people[opponent].id)) if opponent < len(people) else None
             value = "X" if opponent == row else f"{entry[0]}/{entry[1]}" if entry is not None else ""
-            cell(x, y, opponent_width, 38, value, centered=True, size=8)
+            cell(x, y, opponent_width, 38, value, centered=True, size=6 if len(value) > 5 else 8)
         standing = standings[row]
         values = [standing.points, standing.wins, standing.ub_for, standing.ub_against,
                   standing.difference, standing.place if standing.place is not None else ""]
         for column, value in enumerate(values):
-            cell(summary_x + column * 55, y, 55, 38, value if pool.results else "", centered=True, size=9)
+            cell(summary_x + column * 55, y, 55, 38, value if pool.results else "", centered=True,
+                 size=8 if len(str(value)) > 4 else 9)
 
     text(740, 714, 360, 24,
          f"Stand {pool.print_revision} · erstellt am {created_at or datetime.now():%d.%m.%Y, %H:%M:%S}",
          7, right=True, muted=True)
     text(0, 714, 730, 24,
-         "1:0 = Erstgenannte/r gewinnt · 0:1 = Zweitgenannte/r gewinnt · 0:0 = Unentschieden. UB = Unterbewertung."
+         "1:0 = Erstgenannte/r gewinnt · 0:1 = Zweitgenannte/r gewinnt · 0:0 = Unentschieden."
+         + (" Wrt. = Wertung." if score_label == "Wertung" else " UB = Unterbewertung.")
          + (" ENTWICKLUNG / TESTDATEN." if state.is_demo else ""), 8)
     painter.restore()
 

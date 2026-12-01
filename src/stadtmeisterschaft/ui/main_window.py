@@ -625,16 +625,18 @@ class Window(QMainWindow):
                 p = self.state.participant(pid)
                 weight = f"{p.weight_grams / 1000:.1f}".replace(".", ",")
                 gender = "W" if p.gender == "F" else p.gender
+                participation = self.state.pool(pool_id) if pool_id else None
                 warnings = self.state.pool_member_warnings(pool_id, pid) if pool_id else []
+                member_class = class_text(self.state, pid, participation)
                 note = ("Hinweis: " + warning_summary(warnings, compact=True)) if warnings else (
                     self.state.participant_planning_note(pid) if not pool_id else "")
                 status_note = "\n" + p.status_label if p.withdrawn or p.disqualified else ""
-                item = QListWidgetItem(f"{p.name}{status_note}\n{weight} kg · {class_text(self.state, pid)} · Jg. {p.birth_year} · {gender}" + ("\n" + note if note else ""))
-                item.setData(FIELDS_ROLE, ((p.name, weight, class_text(self.state, pid), str(p.birth_year), gender),
+                item = QListWidgetItem(f"{p.name}{status_note}\n{weight} kg · {member_class} · Jg. {p.birth_year} · {gender}" + ("\n" + note if note else ""))
+                item.setData(FIELDS_ROLE, ((p.name, weight, member_class, str(p.birth_year), gender),
                                           " · ".join(part for part in (status_note.strip(), note) if part)))
                 item.setIcon(bookmark_icon(p.bookmark is not None))
                 item.setData(Qt.ItemDataRole.UserRole, p.id)
-                item.setToolTip("\n".join([participant_planning_text(self.state, pid), p.club, *warnings]))
+                item.setToolTip("\n".join([participant_planning_text(self.state, pid, participation), p.club, *warnings]))
                 item.setBackground(QColor("#edf4f8"))
                 if warnings:
                     item.setForeground(QColor("#7a4000"))

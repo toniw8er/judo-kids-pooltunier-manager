@@ -108,7 +108,7 @@ class TournamentTests(unittest.TestCase):
         self.assertEqual(self.state.to_dict(), before)
 
     def test_old_first_fight_is_preserved_when_loading(self):
-        payload = self.state.to_dict()
+        payload = self.state.to_dict() | {"schema_version": 1}
         pool = payload["pools"][0]
         del pool["results"]
         del pool["name"]

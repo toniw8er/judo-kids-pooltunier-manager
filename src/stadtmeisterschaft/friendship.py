@@ -6,7 +6,7 @@ from itertools import combinations
 from pathlib import Path
 import json
 
-from .domain import AgeClass, RuleError, Tournament
+from .domain import AgeClass, Pool, RuleError, Tournament
 
 
 def load_age_factor(folder: Path) -> int:
@@ -27,9 +27,10 @@ def ordered_classes(state: Tournament) -> list[AgeClass]:
     return sorted(state.age_classes, key=lambda c: (-max(c.years), -min(c.years), c.name.casefold()))
 
 
-def participant_class(state: Tournament, pid: str) -> AgeClass | None:
+def participant_class(state: Tournament, pid: str, pool: Pool | None = None) -> AgeClass | None:
     classes = ordered_classes(state)
-    actual = next((p.age_class for p in state.pools if not p.is_friendship and pid in p.members and p.age_class), "")
+    actual = state.stored_start_class(pool, pid) if pool else ""
+    actual = actual or state.regular_start_class(pid)
     if actual:
         return next((c for c in classes if c.name == actual), None)
     year = state.participant(pid).birth_year
@@ -46,10 +47,11 @@ class Suggestion:
     notes: tuple[str, ...]
 
 
-def pair_distance(state: Tournament, first: str, second: str, factor: int) -> tuple[Fraction, Fraction, int]:
+def pair_distance(state: Tournament, first: str, second: str, factor: int,
+                  pool: Pool | None = None) -> tuple[Fraction, Fraction, int]:
     a, b = state.participant(first), state.participant(second)
     classes = ordered_classes(state)
-    ca, cb = participant_class(state, first), participant_class(state, second)
+    ca, cb = participant_class(state, first, pool), participant_class(state, second, pool)
     if ca is None or cb is None:
         raise RuleError("Für die Rangfolge bitte passende Altersklassen konfigurieren bzw. die gespeicherte Startklasse wiederherstellen.")
     steps = abs(classes.index(ca) - classes.index(cb))
@@ -68,7 +70,8 @@ def group_warnings(state: Tournament, source_id: str, selected: list[str]) -> li
         person = preview.participant(pid)
         notes.extend(f"{person.name}: {note}" for note in preview.pool_member_warnings(source_id, pid))
     # Auch bei verschiedenen Altersklassen alle Geschlechterpaare prüfen.
-    origin = participant_class(state, state.pool(source_id).members[0])
+    original = state.pool(source_id)
+    origin = participant_class(state, original.members[0], original)
     for a, b in combinations(source.members, 2):
         if (preview.participant(a).gender != preview.participant(b).gender
                 and origin and not origin.mixed):
@@ -90,19 +93,21 @@ def suggestions(state: Tournament, source_id: str, selected: list[str], factor: 
         raise RuleError("Zurückgezogene oder disqualifizierte Kinder können nicht für neue Freundschaftskämpfe gewählt werden.")
     # Die Ausgangsgruppe bleibt für den Geschlechterfilter maßgeblich.
     for pid in group:
-        if participant_class(state, pid) is None:
+        if participant_class(state, pid, source) is None:
             raise RuleError("Für die Rangfolge bitte passende Altersklassen konfigurieren bzw. die gespeicherte Startklasse wiederherstellen.")
     if len(group) == 5:
         return []
     result = []
+    origin_id = source.members[0]
+    origin = state.participant(origin_id)
+    origin_class = participant_class(state, origin_id, source)
     for person in state.participants:
         age_class = participant_class(state, person.id)
         if person.id in group or person.withdrawn or person.disqualified or age_class is None:
             continue
-        origin = state.participant(source.members[0])
-        if person.gender != origin.gender and not participant_class(state, origin.id).mixed:
+        if person.gender != origin.gender and not origin_class.mixed:
             continue
-        pairs = [pair_distance(state, a, b, factor) for a, b in combinations(group + [person.id], 2)]
+        pairs = [pair_distance(state, a, b, factor, source) for a, b in combinations(group + [person.id], 2)]
         score, weight, steps = max(pairs)
         result.append(Suggestion(person.id, score, weight, steps, age_class.name,
                                  tuple(group_warnings(state, source_id, selected + [person.id]))))

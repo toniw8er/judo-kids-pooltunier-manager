@@ -28,10 +28,11 @@ def display_state():
         Participant("c", "Clara", "Alt", "JC", 2015, "F", 18000),
         Participant("d", "Dora", "Leicht", "JC", 2019, "F", 19000),
         Participant("e", "Eva", "Klärfall", "JC", 2022, "F", 20000),
-    ], [Pool("Pool 01", ["c"], age_class="A älter"),
-        Pool("Pool 02", ["a", "b"], age_class="Z jünger"),
-        Pool("Pool 03", ["d"], kind="friendship")],
-        age_classes=[AgeClass("A älter", [2014, 2015]), AgeClass("Z jünger", [2018, 2019])],
+    ], [Pool("Pool 01", ["c"], age_class="A älter", start_classes={"c": "A älter"}, scoring_choice="normal"),
+        Pool("Pool 02", ["a", "b"], age_class="Z jünger", start_classes={"a": "Z jünger", "b": "Z jünger"}, scoring_choice="normal"),
+        Pool("Pool 03", ["d"], kind="friendship", scoring_choice="normal")],
+        age_classes=[AgeClass("A älter", [2014, 2015], age_limit=13),
+                     AgeClass("Z jünger", [2018, 2019], age_limit=9)],
         next_pool_number=4)
 
 
@@ -68,7 +69,7 @@ class PoolDisplayRulesTests(unittest.TestCase):
     def test_year_outside_actual_class_and_pairwise_weight_and_gender_conflicts(self):
         state = display_state()
         state.move("c", "Pool 02")
-        self.assertIn("Startklasse Z jünger", " ".join(state.pool_member_warnings("Pool 02", "c")))
+        self.assertIn("keine gemeinsame Altersklasse", " ".join(state.pool_member_warnings("Pool 02", "c")))
         state.move("c", "Pool 01")
         state.participant("b").weight_grams = 22000
         self.assertEqual(state.pool_member_warnings("Pool 02", "a"), [])
@@ -160,6 +161,7 @@ class PlanningOverviewTests(unittest.TestCase):
             self.assertTrue(actions_seen.get("Lesezeichen setzen"))
             self.assertEqual(actions_seen.get(label), enabled)
 
+        self.assertTrue(window.change(lambda state: state.configure_pool_scoring(friendship, "normal", {}), ""))
         use_menu(regular, "Pool starten")
         use_menu(friendship, "Pool starten")
         self.assertEqual(visual_order(window), [window.cards[pid] for pid in
@@ -463,6 +465,7 @@ class PaperStandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = Store(Path(directory))
             state = display_state()
+            state.event_date = "2026-11-30"
             store.save(state)
             for value, expected in [("2", 2), ("2", 2), ("", 3)]:
                 state.save_pool("Pool 02", "", {}, mat=value)
@@ -497,7 +500,7 @@ class PaperStandTests(unittest.TestCase):
             lambda s: setattr(s, "name", "Neuer Wettkampf"),
             lambda s: setattr(s, "is_demo", True),
             lambda s: setattr(s.pool("Pool 02"), "name", "Gruppe A"),
-            lambda s: setattr(s.pool("Pool 02"), "age_class", "Andere Klasse"),
+            lambda s: s.configure_pool_scoring("Pool 02", "eight", s.pool("Pool 02").start_classes),
             lambda s: setattr(s.pool("Pool 02"), "kind", "friendship"),
             lambda s: setattr(s.pool("Pool 02"), "completed", True),
             lambda s: s.pool("Pool 02").members.reverse(),
