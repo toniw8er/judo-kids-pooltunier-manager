@@ -61,7 +61,7 @@ Neue Arbeitsordner enthalten `wettkampf.sqlite3`. Ist nur `technikversuch.sqlite
 
 Die SQLite-Tabelle `current_state` enthält eine Zeile mit Revision und JSON-Snapshot. Schreibvorgänge sind transaktional; eine veraltete Revision wird abgelehnt. Der Snapshot hat `schema_version: 6` mit endgültigen Teilnehmerstatus, Ergebnisgrund, gespeichertem Wiederöffnungsgrund sowie optionaler Matte und Papierstand je Pool sowie internen Lesezeichen an Teilnehmern und Pools. Version 0/1 wird beim Laden normalisiert: Startklasse leer lassen, keine Klasse aus Jahrgängen erraten, alte einzelne Testergebnisse übernehmen. Version 0/1/2 erhält ausdrücklich keinen abgeleiteten Abschlussstatus; vollständige ältere Pools bleiben bis zum bewussten Abschluss offen. Version 0–3 erhält aktive Teilnehmer, ausgetragene Ergebnisse und keinen zusätzlichen Wiederöffnungsgrund; keine Status aus alten Wertungen erraten. Version 0–4 erhält eine leere Matte und Papierstand 1. Version 0–5 erhält keine Lesezeichen. Erst beim nächsten erfolgreichen Speichern Version 6 schreiben. Unbekannte Formatversionen sowie widersprüchliche Statuswertungen werden vor Übernahme abgelehnt. Künftige Formatänderungen brauchen eine ausdrückliche Migration und Prüffälle mit alten Daten.
 
-`Pool.missing_required_fights` und `third_fight_optional` bestimmen die Vollständigkeit zentral. `save_pool` öffnet einen abgeschlossenen Pool wieder, wenn anschließend Pflichtkämpfe fehlen; `started` bleibt gesetzt. `complete_pool` setzt den Abschluss nur für vollständige Pools ab zwei Kindern. Der Hinweis zur Wiederöffnung bleibt bis zum erneuten Abschluss erhalten. `evaluate_pool` verändert den gespeicherten Stand nicht: Summen immer berechnen, Plätze erst bei vollständigen Pflichtkämpfen vergeben. Eine kleine Standardbibliotheksberechnung genügt für maximal fünf Kinder; hierfür ist keine weitere Optimierungsbibliothek nötig. Ergebnisänderungen und ein gewünschter Abschluss werden gemeinsam über `TournamentSession.change` gespeichert.
+`Pool.missing_required_fights` und `third_fight_optional` bestimmen die Vollständigkeit zentral. Ergebniskorrekturen und Statuswertungen öffnen einen abgeschlossenen Pool wieder, wenn anschließend Pflichtkämpfe fehlen. `started` bleibt gesetzt. `complete_pool` setzt den Abschluss nur für vollständige Pools ab zwei Kindern. Der Hinweis zur Wiederöffnung bleibt bis zum erneuten Abschluss erhalten. `evaluate_pool` verändert den gespeicherten Stand nicht: Summen immer berechnen, Plätze erst bei vollständigen Pflichtkämpfen vergeben. Eine kleine Standardbibliotheksberechnung genügt für maximal fünf Kinder; hierfür ist keine weitere Optimierungsbibliothek nötig. Ergebnisänderungen und ein gewünschter Abschluss werden gemeinsam über `TournamentSession.change` gespeichert.
 
 `set_participant_status` setzt Rückzug oder Disqualifikation endgültig für alle
 Teilnahmen. Zwei Wahrheitswerte erhalten auch einen vorherigen Rückzug bei
@@ -69,9 +69,8 @@ späterer Disqualifikation; die Disqualifikation hat in Anzeige und Wertung Vorr
 `_apply_status_results` vergibt fehlende Pflichtwertungen und ersetzt bei
 Disqualifikation auch vorhandene Ergebnisse. Gespeicherte Rückzugswertungen
 bleiben bei späterem zweitem Rückzug erhalten. Ein leerer optionaler dritter
-Zweierpoolkampf bleibt leer. Bei Wertungsänderung durch Statusaktionen einen
-abgeschlossenen Pool wieder öffnen und den Grund bis zum erneuten Abschluss
-speichern. Automatische Ergebnisse sind nicht manuell korrigierbar; ausgetragene
+Zweierpoolkampf bleibt leer. Der Abschluss bleibt bei vollständigen Pflichtkämpfen
+erhalten. Automatische Ergebnisse sind nicht manuell korrigierbar; ausgetragene
 Ergebnisse und Aufgabe bleiben bei Rückzug bearbeitbar. `FightResult.reason`
 unterscheidet auch die beidseitigen Nullwertungen vom normalen Remis.
 
@@ -80,7 +79,8 @@ Kinder an die gemeinsame Berechnung übergibt. Diese erhalten keine Platzierung
 und beeinflussen die Platznummern der übrigen Kinder nicht. In der Übersicht ein
 Kind auswählen und den endgültigen Status festlegen; auf der Poolseite steht
 dieselbe Aktion mit Teilnehmerauswahl zur Verfügung. Dort werden aktuelle
-Ergebniseingaben und Status in einer Aktion gespeichert. Eine Aufgabe mit dem
+Ergebniseingaben und Status in einer Aktion gespeichert. Für den Erhalt eines
+bestehenden Abschlusses zählt die Vollständigkeit nach beiden Änderungen. Eine Aufgabe mit dem
 Ergebnisgrund „Aufgabe / Verletzung“ und den erreichten UB erfassen; anschließend
 über „Rückzug festlegen“ das verletzte Kind wählen und beides gemeinsam speichern.
 Einzelnen Nichtantritt über den Ergebnisgrund erfassen, ohne automatisch den

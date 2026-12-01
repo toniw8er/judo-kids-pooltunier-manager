@@ -106,9 +106,9 @@ class ParticipantStatusTests(unittest.TestCase):
         state.complete_pool("Pool 01")
         state.set_participant_status("0", "disqualified")
         pool = state.pools[0]
-        self.assertTrue(pool.reopened and pool.started)
-        self.assertFalse(pool.completed)
-        self.assertIn("Disqualifikation", pool.evaluation_note)
+        self.assertTrue(pool.completed and pool.started)
+        self.assertFalse(pool.reopened)
+        self.assertEqual(pool.evaluation_note, "Abgeschlossen")
         self.assertEqual(pool.results["1"], FightResult("0:1", 0, 10, "disqualification"))
         self.assertEqual(pool.results["3"], FightResult("1:0", 10, 7))
         rows, matrix = state.evaluate_pool(pool.id)
@@ -116,8 +116,8 @@ class ParticipantStatusTests(unittest.TestCase):
         self.assertEqual((rows[0].points, rows[0].ub_for, matrix["0", "1"]), (0, 0, (0, 0)))
         with self.assertRaisesRegex(RuleError, "gesperrt"):
             state.save_pool(pool.id, "", pool.results | {"1": FightResult("1:0", 10, 0)})
-        state.complete_pool(pool.id)
         state.validate()
+        self.assertEqual(Tournament.from_dict(state.to_dict()), state)
 
     def test_both_disqualified_zero_all_values_and_have_no_places(self):
         state = tournament(2)
@@ -180,13 +180,32 @@ class ParticipantStatusTests(unittest.TestCase):
         self.assertTrue(state.pools[0].completed)
         self.assertEqual(state.evaluate_pool("Pool 01")[0][0].place, 1)
 
-    def test_completed_pool_reopens_on_changed_eligibility_even_with_identical_scores(self):
+    def test_completed_pool_retains_completion_and_updates_eligibility_with_identical_scores(self):
         state = tournament(2)
         state.set_participant_status("0", "withdrawn")
         state.complete_pool("Pool 01")
+        self.assertEqual([r.place for r in state.evaluate_pool("Pool 01")[0]], [2, 1])
         state.set_participant_status("0", "disqualified")
-        self.assertFalse(state.pools[0].completed)
-        self.assertTrue(state.pools[0].reopened)
+        self.assertTrue(state.pools[0].completed)
+        self.assertFalse(state.pools[0].reopened)
+        self.assertEqual([r.place for r in state.evaluate_pool("Pool 01")[0]], [None, 1])
+
+    def test_legacy_reopening_reason_survives_reload_until_manual_completion(self):
+        state = tournament(2)
+        state.set_participant_status("0", "disqualified")
+        payload = state.to_dict()
+        reason = "Durch eine Disqualifikation wurde die Wertung geändert."
+        payload["pools"][0].update(reopened=True, reopen_reason=reason)
+        loaded = Tournament.from_dict(payload)
+        pool = loaded.pool("Pool 01")
+        self.assertTrue(pool.ready_to_complete and pool.reopened)
+        self.assertFalse(pool.completed)
+        self.assertIn("Vollständig", pool.evaluation_note)
+        self.assertIn(reason, pool.evaluation_note)
+        loaded.save_pool(pool.id, "Korrektur", pool.results)
+        self.assertEqual(pool.reopen_reason, reason)
+        loaded.complete_pool(pool.id)
+        self.assertEqual(pool.reopen_reason, "")
 
     def test_automatic_values_cannot_be_removed_and_nonattendance_does_not_set_status(self):
         state = tournament()
@@ -268,6 +287,54 @@ class ParticipantStatusUiTests(unittest.TestCase):
         self.assertFalse(page.editors[1][0].isEnabled())
         self.assertEqual(page.reason_editors[1].currentData(), "withdrawal")
         self.assertEqual(Store(self.folder).load(), self.window.state)
+
+    def test_disqualifying_in_completed_pool_updates_standings_and_survives_reload(self):
+        def complete(state):
+            state.save_pool("Pool 01", "", {str(i): FightResult("1:0", 10, 7) for i in range(1, 4)})
+            state.complete_pool("Pool 01")
+
+        self.assertTrue(self.window.change(complete, "Abgeschlossen"))
+        page = PoolPage(self.window, "Pool 01")
+        self.addCleanup(page.close)
+        self.assertEqual(page.standings.item(0, 6).text(), "1")
+        with patch.object(self.window, "confirm_participant_status", return_value=True):
+            self.assertTrue(page.set_status("disqualified"))
+        self.assertEqual(page.evaluation_label.text(), "Auswertung · Abgeschlossen")
+        self.assertEqual([page.standings.item(i, 6).text() for i in range(3)], ["—", "1", "2"])
+        self.assertIn("Disqualifiziert", page.standings.item(0, 0).text())
+        self.assertFalse(page.complete_button.isEnabled())
+        self.assertFalse(page.editors[0][0].isEnabled())
+        loaded = Store(self.folder).load()
+        self.assertEqual(loaded, self.window.state)
+        self.assertTrue(loaded.pool("Pool 01").completed)
+
+    def test_combined_correction_and_disqualification_keep_previous_completion(self):
+        def complete_pair(state):
+            state.move("2", "")
+            state.save_pool("Pool 01", "", {"1": FightResult("1:0", 10, 5), "2": FightResult("1:0", 10, 5)})
+            state.complete_pool("Pool 01")
+
+        self.assertTrue(self.window.change(complete_pair, "Abgeschlossen"))
+        before = self.window.state
+        page = PoolPage(self.window, "Pool 01")
+        self.addCleanup(page.close)
+        for combo, value in zip(page.editors[1], ("0:1", 5, 10)):
+            combo.setCurrentIndex(combo.findData(value))
+        with patch.object(self.window, "confirm_participant_status", return_value=True):
+            with patch.object(self.window.store, "save", side_effect=OSError("voll")):
+                self.assertFalse(page.set_status("disqualified"))
+            self.assertIs(self.window.state, before)
+            self.assertEqual(Store(self.folder).load(), before)
+            self.assertEqual(page.editors[1][0].currentData(), "0:1")
+            self.assertTrue(page.set_status("disqualified"))
+        pool = Store(self.folder).load().pool("Pool 01")
+        self.assertEqual(pool, self.window.state.pool("Pool 01"))
+        self.assertTrue(pool.completed)
+        self.assertFalse(pool.reopened)
+        self.assertEqual(pool.results["2"], FightResult("0:1", 0, 10, "disqualification"))
+        self.assertNotIn("3", pool.results)
+        self.assertEqual(page.evaluation_label.text(), "Auswertung · Abgeschlossen")
+        self.assertEqual([page.standings.item(i, 6).text() for i in range(2)], ["—", "1"])
 
     def test_overview_confirm_cancel_and_disqualified_page_and_common_file_reload(self):
         self.window.lists["Pool 01"].setCurrentRow(0)

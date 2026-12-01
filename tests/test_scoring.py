@@ -124,6 +124,7 @@ class ScoringTests(unittest.TestCase):
         revised["3"] = FightResult("0:0", 5, 5)
         state.save_pool(pool.id, "Korrigiert", revised)
         self.assertFalse(pool.completed)
+        self.assertIn("Vollständig · Vorläufige Platzierungen", pool.evaluation_note)
         self.assertIn("erneut abschließen", pool.evaluation_note)
         state.complete_pool(pool.id)
         state.save_pool(pool.id, "Weiter korrigiert", revised | {"1": FightResult("0:0", 7, 7)})
@@ -133,6 +134,7 @@ class ScoringTests(unittest.TestCase):
         state.save_pool(pool.id, "", {})
         self.assertFalse(pool.completed)
         self.assertTrue(pool.started)
+        self.assertIn("Fehlende Pflichtkämpfe: 1, 2, 3", pool.evaluation_note)
 
     def test_v2_migration_does_not_infer_completion(self):
         from devtools.demo_data import demo
@@ -364,12 +366,14 @@ class ScoringUiTests(unittest.TestCase):
             with patch.object(window.store, "save", side_effect=OSError("Datenträger voll")):
                 self.assertFalse(page.save(complete=True))
             self.assertEqual(window.state.to_dict(), before)
+            self.assertEqual(Store(Path(directory)).load().to_dict(), before)
             self.assertEqual(page.editors[0][0].currentData(), "1:0")
             page.complete_button.click()
             self.assertTrue(window.state.pool("Pool 03").completed)
             self.assertIn("Abgeschlossen", page.evaluation_label.text())
             self.assertEqual(page.standings.item(0, 6).text(), "1")
-            page.editors[1][0].setCurrentIndex(page.editors[1][0].findData("0:1"))
+            for combo, value in zip(page.editors[1], ["0:1", 5, 10]):
+                combo.setCurrentIndex(combo.findData(value))
             self.assertTrue(page.save())
             self.assertFalse(window.state.pool("Pool 03").completed)
             self.assertIn("Kampf 3 wieder verpflichtend", page.evaluation_label.text())
@@ -383,6 +387,9 @@ class ScoringUiTests(unittest.TestCase):
                 combo.setCurrentIndex(combo.findData(value))
             self.assertTrue(page.save())
             self.assertFalse(window.state.pool("Pool 03").completed)
+            self.assertIn("Vollständig · Vorläufige Platzierungen", page.evaluation_label.text())
+            self.assertIn("erneut abschließen", page.evaluation_label.text())
+            self.assertEqual([page.standings.item(i, 6).text() for i in range(2)], ["1", "1"])
             page.complete_button.click()
             self.assertTrue(Store(Path(directory)).load().pool("Pool 03").completed)
             self.assertFalse(page.delete_button.isEnabled())

@@ -217,19 +217,27 @@ class Pool:
     def evaluation_note(self) -> str:
         if self.completed:
             return "Abgeschlossen"
-        if self.reopened:
-            if self.reopen_reason:
-                return self.reopen_reason + " Bitte den Pool erneut abschließen."
-            if len(self.members) == 2 and self.missing_required_fights == [3]:
-                return "Durch Ergebniskorrektur ist Kampf 3 wieder verpflichtend. Pool wieder offen."
-            if self.ready_to_complete:
-                return "Ergebnisse wieder vollständig. Bitte den Pool erneut abschließen."
-            return "Durch Ergebniskorrektur fehlen Pflichtkämpfe. Pool wieder offen."
         if not self.fight_order:
             return "Noch kein Partner – keine Platzierung"
         if self.ready_to_complete:
-            return "Vorläufige Platzierungen · Pool noch nicht abgeschlossen"
+            note = "Vollständig · Vorläufige Platzierungen"
+            if self.reopened:
+                note += " · Bitte den Pool erneut abschließen."
+                if self.reopen_reason:
+                    note += " " + self.reopen_reason
+            return note
+        if self.reopened:
+            if not self.reopen_reason and len(self.members) == 2 and self.missing_required_fights == [3]:
+                return "Durch Ergebniskorrektur ist Kampf 3 wieder verpflichtend. Pool wieder offen."
+            missing = ", ".join(map(str, self.missing_required_fights))
+            cause = self.reopen_reason or "Durch Ergebniskorrektur fehlen Pflichtkämpfe."
+            return f"{cause} Pool wieder offen. Fehlende Pflichtkämpfe: {missing}."
         return "Zwischenstand · Pflichtkämpfe fehlen · noch keine Platzierungen"
+
+    def reopen_if_incomplete(self, reason: str = "") -> None:
+        if self.completed and not self.ready_to_complete:
+            self.completed, self.reopened = False, True
+            self.reopen_reason = reason
 
 @dataclass
 class Tournament:
@@ -768,13 +776,10 @@ class Tournament:
         if errors:
             raise RuleError("\n".join(errors))
         setattr(person, status, True)
+        cause = "eine Disqualifikation" if status == "disqualified" else "einen Rückzug"
         for pool, candidate in candidates:
-            before = pool.results
             pool.results, pool.started, pool.scoring_lock = candidate.results, candidate.started, candidate.scoring_lock
-            if pool.completed and (before != pool.results or status == "disqualified"):
-                pool.completed, pool.reopened = False, True
-                cause = "eine Disqualifikation" if status == "disqualified" else "einen Rückzug"
-                pool.reopen_reason = f"Durch {cause} wurde die Wertung geändert."
+            pool.reopen_if_incomplete(f"Durch {cause} wurde die Wertung geändert.")
 
     def _apply_status_results(self, pool: Pool, changed: Participant | None = None) -> None:
         results = dict(pool.results)
@@ -855,9 +860,7 @@ class Tournament:
         pool.results, pool.scoring_lock = candidate.results, candidate.scoring_lock
         # Das Leeren eines Ergebnisses gibt eine einmal gestartete Besetzung nicht frei.
         pool.started = candidate.started or bool(results)
-        if pool.completed and not pool.ready_to_complete:
-            pool.completed, pool.reopened = False, True
-            pool.reopen_reason = ""
+        pool.reopen_if_incomplete()
 
     def complete_pool(self, pool_id: str) -> None:
         pool = self.pool(pool_id)

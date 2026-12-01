@@ -357,14 +357,17 @@ def main():
         warning_page.grab().save(str(examples / "regelhinweis-poolseite.png"))
         warning_page.close()
         pair_window = demo_window(Path(directory) / "wertung", 10)
-        def completed_pair(candidate):
+        def prepare_pair(candidate):
             candidate.configure(candidate.name, candidate.event_date, [AgeClass("Testklasse", list(range(2000, 2030)), True)])
             candidate.save_pool("Pool 03", "Zweierpool", {
                 "1": FightResult("1:0", 10, 7), "2": FightResult("1:0", 5, 5)})
-            candidate.complete_pool("Pool 03")
-        pair_window.change(completed_pair, "Abgeschlossen")
+        pair_window.change(prepare_pair, "Ergebnisse gespeichert")
         scored_page = PoolPage(pair_window, "Pool 03")
         scored_page.show()
+        app.processEvents()
+        scored_page.grab().save(str(examples / "wertung-vollstaendig.png"))
+        write_pdf(examples / "wertung-vollstaendig.pdf", pair_window.state, [pair_window.state.pool("Pool 03")])
+        scored_page.complete_button.click()
         app.processEvents()
         scored_page.grab().save(str(examples / "wertung-abgeschlossen.png"))
         write_pdf(examples / "wertung-abgeschlossen.pdf", pair_window.state, [pair_window.state.pool("Pool 03")])
@@ -374,6 +377,14 @@ def main():
         app.processEvents()
         scored_page.grab().save(str(examples / "wertung-wieder-offen.png"))
         write_pdf(examples / "wertung-wieder-offen.pdf", pair_window.state, [pair_window.state.pool("Pool 03")])
+        for combo, value in zip(scored_page.editors[2], ["0:0", 5, 5]):
+            combo.setCurrentIndex(combo.findData(value))
+        scored_page.complete_button.click()
+        disqualified = pair_window.state.pool("Pool 03").members[0]
+        scored_page.save(status=(disqualified, "disqualified"))
+        app.processEvents()
+        scored_page.grab().save(str(examples / "wertung-disqualifiziert.png"))
+        write_pdf(examples / "wertung-disqualifiziert.pdf", pair_window.state, [pair_window.state.pool("Pool 03")])
         scored_page.close()
         def completed_five(candidate):
             pool = candidate.pool("Pool 02")

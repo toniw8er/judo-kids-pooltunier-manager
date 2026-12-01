@@ -503,11 +503,14 @@ class PoolPage(QDialog):
                     raise RuleError(f"Kampf {number}: Bitte Ausgang und beide Unterbewertungen auswählen oder alle drei Felder leeren.")
                 results[str(number)] = FightResult(*values, self.reason_editors[number - 1].currentData())
             def apply(state):
+                pool = state.pool(self.pool_id)
+                was_completed = pool.completed
                 state.configure_pool_scoring(self.pool_id, *self._scoring_selection())
                 state.save_pool(self.pool_id, self.pool_name.text(), results, mat=self.pool_mat.text())
                 if status:
                     state.set_participant_status(*status)
-                if complete:
+                # Auch bei Statuswertungen zählt der Endzustand der gesamten Speicheraktion.
+                if complete or (was_completed and pool.reopened and pool.ready_to_complete):
                     state.complete_pool(self.pool_id)
 
             saved = self.main_window.change(apply, "Pool abgeschlossen." if complete else "Poolname, Matte und Ergebnisse gespeichert.")
